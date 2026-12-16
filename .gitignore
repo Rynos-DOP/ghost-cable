@@ -32,3 +32,9 @@
 *.mp3
 *.log
 *.otf
+!/GUIDE.md
+!/THIRD_PARTY.md
+!/LICENSE
+!/.github/
+!/.github/ISSUE_TEMPLATE/
+!/.github/ISSUE_TEMPLATE/bug_report.md
