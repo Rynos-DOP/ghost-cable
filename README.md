@@ -29,9 +29,9 @@ Recording, speech recognition and speaker detection run locally. Update checks c
 
 ## How it works
 
-The [Mac app](src/main.m) uses Objective-C for the window, recording controls and library. [Core Audio capture](src/GCCapture.m) runs natively on macOS. The interface uses HTML, CSS and JavaScript inside WebKit.
+In the 2.1 development build, Rust handles [recording and recovery](src/capture.rs), [audio remixing](src/audio.rs), [export and speech job stages](src/pipeline.rs) and [library file storage](src/catalog.rs). The [benchmark results](BENCHMARKS.md) compare it with Build 15.
 
-[Rust](src/audio.rs) remixes the microphone and playback tracks and passes audio to LAME for MP3 encoding. [The Rust build script](rust-build.sh) compiles both Apple silicon and Intel versions. The [export code](src/Export.m) links to that library. Whisper runs locally through whisper.cpp.
+Objective-C connects to Core Audio and handles device access, the recording controls, playback and library views. The interface runs in WebKit. Ghost Cable uses native LAME for MP3, whisper.cpp for transcription and Sherpa ONNX for speaker detection. The [Rust build script](rust-build.sh) builds for Apple silicon and Intel.
 
 ## Build and test
 

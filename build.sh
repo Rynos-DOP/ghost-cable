@@ -25,7 +25,7 @@ cp "$project/resources/ui/"*.css "$project/resources/ui/"*.html "$project/resour
 frameworks="$bundle/Contents/Frameworks"
 mkdir -p "$frameworks"
 ditto "$project/.deps/Sparkle.framework" "$frameworks/Sparkle.framework"
-cp "$project/.deps/LICENSE" "$bundle/Contents/Resources/Sparkle-LICENSE.txt"
+cp "$project/LICENSE" "$project/BRANDING.md" "$bundle/Contents/Resources/"
 "$project/rust-build.sh" "$stage"
 cp "$project/vendor/"*.onnx "$bundle/Contents/Resources/"
 for lib in libonnxruntime.1.17.1.dylib libsherpa-onnx-c-api.dylib; do

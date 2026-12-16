@@ -1,8 +1,13 @@
 #import "Export.h"
 #import <AudioToolbox/AudioToolbox.h>
-extern void *gc_encoder(int rate, int bitrate);
-extern int gc_encode(void *encoder, const float *input, int frames, const unsigned char **output);
-extern void gc_close(void *encoder);
+#import <fcntl.h>
+#import <unistd.h>
+typedef int (^GCReadBlock)(float *,int);
+static int readSamples(void *context,float *pcm,int count){
+    return ((__bridge GCReadBlock)context)(pcm,count);
+}
+extern bool gc_pcm(int64_t,void *,int (*)(void *,float *,int));
+extern int gc_mp3(int,int,int,int64_t,void *,int (*)(void *,float *,int));
 #import <math.h>
 #import <errno.h>
 
@@ -51,29 +56,25 @@ static BOOL writePCM(NSURL *source, NSURL *output, SInt64 first, SInt64 count, d
     if(mono){dst.mChannelsPerFrame=1;dst.mBytesPerPacket=dst.mBytesPerFrame=4;}
     if (ok) ok=check(ExtAudioFileCreateWithURL((__bridge CFURLRef)output,kAudioFileWAVEType,&dst,NULL,0,&outFile),@"Could not create WAV",error);
     if (ok) ok=check(ExtAudioFileSetProperty(outFile,kExtAudioFileProperty_ClientDataFormat,sizeof(fmt),&fmt),@"Could not prepare WAV output",error);
-    float samples[4096*2];
     progress.totalUnitCount=count;
-    while (ok && count>0) {
-        if (cancelled && cancelled()) { ok=fail(error,@"Export canceled.",NSUserCancelledError); break; }
-        UInt32 n=(UInt32)MIN((SInt64)4096,count);
-        AudioBufferList b={.mNumberBuffers=1,.mBuffers={{2,n*8,samples}}};
-        ok=check(ExtAudioFileRead(inFile,&n,&b),@"Could not read recording",error);
-        if (ok && !n) ok=fail(error,@"Audio file ended before the selected region.",-1);
-        if (ok) ok=check(ExtAudioFileWrite(outFile,n,&b),@"Could not write WAV",error);
-        count-=n;
-        progress.completedUnitCount+=n;
+    if(ok){
+        __block NSError *transferError=nil;
+        GCReadBlock transfer=^int(float *samples,int requested){@autoreleasepool{
+            if(cancelled && cancelled()){fail(&transferError,@"Export canceled.",NSUserCancelledError);return -1;}
+            UInt32 n=requested;
+            AudioBufferList b={.mNumberBuffers=1,.mBuffers={{2,n*8,samples}}};
+            if(!check(ExtAudioFileRead(inFile,&n,&b),@"Could not read recording",&transferError) || !n)return -1;
+            if(!check(ExtAudioFileWrite(outFile,n,&b),@"Could not write WAV",&transferError))return -1;
+            progress.completedUnitCount+=n;
+            return (int)n;
+        }};
+        ok=gc_pcm(count,(__bridge void *)transfer,readSamples);
+        if(!ok && transferError){if(error)*error=transferError;}
+        else if(!ok)fail(error,@"Audio file ended before the selected region.",-1);
     }
     if (inFile) ExtAudioFileDispose(inFile);
     if (outFile) { OSStatus rc=ExtAudioFileDispose(outFile); if(ok) ok=check(rc,@"Could not finalize WAV",error); }
     return ok;
-}
-
-static BOOL encodeBlock(void *encoder, const float *pcm, int count, FILE *fp, NSError **error) {
-    const unsigned char *data=NULL;
-    int bytes=gc_encode(encoder,pcm,count,&data);
-    if(bytes<0) return fail(error,@"LAME could not encode the audio.",bytes);
-    if(fwrite(data,1,bytes,fp)!=(size_t)bytes) return fail(error,@"Could not write MP3.",errno);
-    return YES;
 }
 
 static BOOL writeMP3(NSURL *source, NSURL *output, SInt64 first, SInt64 count, double sourceRate,
@@ -83,28 +84,25 @@ static BOOL writeMP3(NSURL *source, NSURL *output, SInt64 first, SInt64 count, d
     AudioStreamBasicDescription fmt=floatStereo(rate);
     BOOL ok=check(ExtAudioFileSetProperty(input,kExtAudioFileProperty_ClientDataFormat,sizeof(fmt),&fmt),@"Could not prepare MP3 sample rate",error);
     if (ok && first) ok=check(ExtAudioFileSeek(input,first),@"Could not seek to trim start",error);
-    FILE *fp=ok?fopen(output.fileSystemRepresentation,"wb"):NULL;
-    if (ok && !fp) ok=fail(error,@"Could not create MP3 file.",errno);
-    float samples[4096*2];
-    void *encoder=ok?gc_encoder(rate,(int)kbps):NULL;
-    if (ok && !encoder) ok=fail(error,@"Could not start native LAME.",-1);
-    SInt64 remaining=llround((double)count*rate/sourceRate);
-    progress.totalUnitCount=remaining;
-    while (ok && remaining>0) { @autoreleasepool {
-        if (cancelled && cancelled()) { ok=fail(error,@"Export canceled.",NSUserCancelledError); break; }
-        UInt32 n=(UInt32)MIN((SInt64)4096,remaining);
-        AudioBufferList b={.mNumberBuffers=1,.mBuffers={{2,n*8,samples}}};
-        ok=check(ExtAudioFileRead(input,&n,&b),@"Could not read MP3 input",error);
-        if (!ok) break;
-        if (!n) { if (remaining>1) ok=fail(error,@"Audio file ended before the selected MP3 region.",-1); break; }
-        ok=encodeBlock(encoder,samples,n,fp,error);
-        remaining-=n;
-        progress.completedUnitCount+=n;
-    } }
-    if (ok) ok=encodeBlock(encoder,NULL,0,fp,error);
-    gc_close(encoder);
+    int fd=ok?open(output.fileSystemRepresentation,O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC,0600):-1;
+    if(ok && fd<0)ok=fail(error,@"Could not create MP3 file.",errno);
+    if(ok){
+        int64_t total=llround((double)count*rate/sourceRate);
+        progress.totalUnitCount=total;
+        __block NSError *readError=nil;
+        GCReadBlock reader=^int(float *samples,int requested){@autoreleasepool{
+            if(cancelled && cancelled()){fail(&readError,@"Export canceled.",NSUserCancelledError);return -1;}
+            UInt32 n=requested;
+            AudioBufferList b={.mNumberBuffers=1,.mBuffers={{2,n*8,samples}}};
+            if(!check(ExtAudioFileRead(input,&n,&b),@"Could not read MP3 input",&readError))return -1;
+            progress.completedUnitCount+=n;
+            return (int)n;
+        }};
+        int rc=gc_mp3(fd,rate,(int)kbps,total,(__bridge void *)reader,readSamples);
+        if(rc){ok=NO;if(readError){if(error)*error=readError;}
+            else fail(error,rc==-3?@"Audio ended before the selected region.":@"Could not encode or write MP3.",rc);}
+    }
     ExtAudioFileDispose(input);
-    if (fp && fclose(fp)!=0 && ok) ok=fail(error,@"Could not finalize MP3.",errno);
     return ok;
 }
 

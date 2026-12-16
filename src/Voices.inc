@@ -1,21 +1,19 @@
-// Only timestamps and recording-local cluster numbers cross the helper boundary.
+// The Rust process manager emits progress and time ranges, never voice prints.
+typedef void (^GCTurnBlock)(int,int,int);
+static void emitTurn(void *ctx,int a,int b,int k){((__bridge GCTurnBlock)ctx)(a,b,k);}
+extern bool gc_turns(const char *,const char *,const char *,const char *,int,void *,void (*)(void *,int,int,int));
 static NSArray *voiceTurns(NSURL *input,int count,void (^report)(double)){
     NSBundle *b=NSBundle.mainBundle;
-    NSTask *task=[NSTask new];
-    task.executableURL=child(b.executableURL.URLByDeletingLastPathComponent,@"voices");
-    task.arguments=@[input.path,child(b.resourceURL,@"segments.onnx").path,child(b.resourceURL,@"speaker.onnx").path,@(count).stringValue];
-    NSPipe *pipe=[NSPipe pipe];task.standardOutput=pipe;
-    if(![task launchAndReturnError:nil])return @[];
+    NSURL *tool=child(b.executableURL.URLByDeletingLastPathComponent,@"voices");
     NSMutableArray *turns=[NSMutableArray array];
-    FILE *stream=fdopen(dup(pipe.fileHandleForReading.fileDescriptor),"r");
-    if(!stream){[task terminate];return @[];}
-    char buf[128];int a,z,k,last=0;
-    while(fgets(buf,sizeof buf,stream)){
-        if(sscanf(buf,"p %d",&a)==1 && a>last){last=a;report(a/100.);}
-        else if(sscanf(buf,"s %d %d %d",&a,&z,&k)==3)[turns addObject:@[@(a),@(z),@(k)]];
-    }
-    fclose(stream);[task waitUntilExit];
-    return task.terminationStatus?@[]:turns;
+    GCTurnBlock receive=^(int a,int z,int k){
+        if(z<0)report(a/100.);
+        else [turns addObject:@[@(a),@(z),@(k)]];
+    };
+    BOOL ok=gc_turns(tool.fileSystemRepresentation,input.fileSystemRepresentation,
+        child(b.resourceURL,@"segments.onnx").fileSystemRepresentation,
+        child(b.resourceURL,@"speaker.onnx").fileSystemRepresentation,count,(__bridge void *)receive,emitTurn);
+    return ok?turns:@[];
 }
 
 // Preserve edits, assigning the voice with the most speech in each passage.

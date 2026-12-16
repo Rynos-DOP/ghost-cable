@@ -125,6 +125,27 @@ static NSArray *recognize(NSURL *audio,NSURL *model,NSString *language,NSString 
 #include "Conversation.inc"
 #include "Voices.inc"
 #include "Engines.inc"
+typedef int (^GCStage)(int,int,int,double,double);
+static int runStage(void *ctx,int phase,int track,int count,double base,double span){
+    return ((__bridge GCStage)ctx)(phase,track,count,base,span);
+}
+extern bool gc_speech(void *,bool,bool,int,int (*)(void *,int,int,int,double,double));
+extern void gc_catalog(const char *,void *,void (*)(void *,const char *,const void *,size_t));
+extern bool gc_store(const char *,const char *,const void *,size_t);
+static void loadItem(void *context,const char *key,const void *bytes,size_t n){@autoreleasepool{
+    NSData *data=[NSData dataWithBytes:bytes length:n];
+    id r=[NSPropertyListSerialization propertyListWithData:data options:NSPropertyListMutableContainers format:nil error:nil];
+    if([r isKindOfClass:NSDictionary.class] && [r[@"id"] isEqual:@(key)] &&
+        [r[@"file"] isKindOfClass:NSString.class] && [r[@"file"] isEqual:[r[@"file"] lastPathComponent]])
+        [(__bridge NSMutableArray *)context addObject:r];
+}}
+static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
+    NSData *data=[NSPropertyListSerialization dataWithPropertyList:item format:NSPropertyListBinaryFormat_v1_0 options:0 error:error];
+    if(!data)return NO;
+    if(gc_store(root.fileSystemRepresentation,[item[@"id"] UTF8String],data.bytes,data.length))return YES;
+    if(error)*error=[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:nil];
+    return NO;
+}
 @implementation GCLibrary {
     NSArray *readingLines,*readingRows;
     NSDictionary *sampleWaves;
@@ -153,11 +174,7 @@ static NSArray *recognize(NSURL *audio,NSURL *model,NSString *language,NSString 
         readingQueue=dispatch_queue_create("local.ghostcable.reading",DISPATCH_QUEUE_SERIAL);
         speechQueue=dispatch_queue_create("local.ghostcable.transcription",DISPATCH_QUEUE_SERIAL);
         [files() createDirectoryAtURL:root withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:nil];
-        for(NSURL *dir in [files() contentsOfDirectoryAtURL:root includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil]){
-            NSMutableDictionary *r=[NSMutableDictionary dictionaryWithContentsOfURL:child(dir,@"item.plist")];
-            if(!r || ![r[@"id"] isEqual:dir.lastPathComponent])continue;
-            [records addObject:r];
-        }
+        gc_catalog(root.fileSystemRepresentation,(__bridge void *)records,loadItem);
         [records sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"date" ascending:NO]]];
     }
     return self;
@@ -170,7 +187,7 @@ static NSArray *recognize(NSURL *audio,NSURL *model,NSString *language,NSString 
 - (NSURL *)master:(NSDictionary *)r{return child([self folder:r],r[@"file"]);}
 - (NSURL *)side:(NSDictionary *)r{return [r[@"dual"] boolValue]?child([self folder:r],@"playback.wav"):nil;}
 - (void)store:(NSDictionary *)r {
-    if(![r writeToURL:child([self folder:r],@"item.plist") atomically:YES])message=@"Could not update the library. Check free disk space.";
+    if(!storeItem(root,r,NULL))message=@"Could not update the library. Check free disk space.";
 }
 - (void)refresh {if(self.changed)self.changed();}
 - (void)setMonitorDB:(float)db{monitorGain.globalGain=db;}
@@ -228,7 +245,7 @@ static NSArray *recognize(NSURL *audio,NSURL *model,NSString *language,NSString 
         @"duration":@(end-start),@"date":@(NSDate.date.timeIntervalSince1970*1000),@"dual":@(side!=nil),
         @"speakers":@{@"mic":@"Me",@"app":@"Caller",@"mixed":@"Audio"}} mutableCopy];
     if(!fileCopy(url,child(dir,filename),error) || (side && !fileCopy(side,child(dir,@"playback.wav"),error))
-        || ![r writeToURL:child(dir,@"item.plist") error:error]){
+        || !storeItem(root,r,error)){
         [files() removeItemAtURL:dir error:nil];return nil;
     }
     [records insertObject:r atIndex:0];[self addPeaks:r];
@@ -256,39 +273,35 @@ static NSArray *recognize(NSURL *audio,NSURL *model,NSString *language,NSString 
     NSString *language=self.language;
     [self progress:@"Queued" record:r fraction:0];
     dispatch_async(speechQueue,^{ @autoreleasepool {
-        NSError *error=nil;
+        __block NSError *error=nil;
         NSURL *dir=child(files().temporaryDirectory,NSUUID.UUID.UUIDString);
         [files() createDirectoryAtURL:dir withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:&error];
         NSMutableArray *lines=[NSMutableArray array];
-        NSArray *turns=nil;
-        int count=side && !existing?2:1;
-        for(int i=0;i<count && !error;i++){
+        __block NSArray *turns=nil;
+        GCStage stage=^int(int phase,int i,int count,double base,double span){
+            if(phase==2){turns=@[];return 0;}
             NSURL *input=child(dir,i?@"voice.wav":@"audio.wav");
             void (^report)(double)=^(double p){
-                dispatch_async(dispatch_get_main_queue(),^{[self progress:@"Transcribing" record:r fraction:(i+p)/count*(detect?.5:1.)];});
+                dispatch_async(dispatch_get_main_queue(),^{
+                    [self progress:phase?@"Detecting speakers":@"Transcribing" record:r fraction:base+p*span];
+                });
             };
-            if(!existing)report(0);
-            if(!renderAudio(master,side,input,start,length,i?0:1,i?1:0,NO,YES,&error))break;
-            if(!existing){
-                NSString *channel=side?(i?@"mic":@"app"):@"mixed";
-                NSArray *part=[engine isEqual:@"Whisper"]?recognize(input,model,language,channel,report,&error):externalWords(engine,input,language,channel,report,&error);
-                if(part)[lines addObjectsFromArray:i?passages(part):part];
-            }
-        }
-        if(!error && detect && (existing || lines.count)){
-                NSURL *input=child(dir,@"audio.wav");
-                void (^update)(double)=^(double p){
-                    dispatch_async(dispatch_get_main_queue(),^{[self progress:@"Detecting speakers" record:r fraction:existing?p:.5+p*.5];});
-                };
-                update(0);
-                turns=voiceTurns(input,voices?:-1,update);
+            if(phase){
+                report(0);turns=voiceTurns(input,count,report);
                 NSMutableSet *clusters=[NSMutableSet set];
                 for(NSArray *turn in turns)[clusters addObject:turn.lastObject];
-                if(!voices && clusters.count>8){
-                    // Avoid filling the sidebar with spurious clusters on noisy calls.
-                    turns=@[];
-                }
-        }
+                return (int)clusters.count;
+            }
+            if(count)report(0);
+            if(!renderAudio(master,side,input,start,length,i?0:1,i?1:0,NO,YES,&error))return -1;
+            if(!count)return 0;
+            NSString *channel=side?(i?@"mic":@"app"):@"mixed";
+            NSArray *part=[engine isEqual:@"Whisper"]?recognize(input,model,language,channel,report,&error):externalWords(engine,input,language,channel,report,&error);
+            if(part)[lines addObjectsFromArray:i?passages(part):part];
+            return error?-1:(int)lines.count;
+        };
+        if(!error && !gc_speech((__bridge void *)stage,side!=nil,existing,voices,runStage) && !error)
+            error=[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadUnknownError userInfo:nil];
         [files() removeItemAtURL:dir error:nil];
         [lines sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"start" ascending:YES]]];
         dispatch_async(dispatch_get_main_queue(),^{

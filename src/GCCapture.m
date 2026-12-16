@@ -173,6 +173,15 @@ badFormat:
 
 typedef enum {Idle,Armed,Recording,Paused} GCMode;
 typedef struct {float l,r;} Peak;
+typedef struct {float smooth,automatic;double quiet;} GCLevel;
+typedef struct {
+    int fd,side; uint32_t rate,bins;
+    uint64_t frames,checkpoint,signal,meterBucket;
+    Peak meter,*recent; size_t capacity;
+} GCWriter;
+extern int gc_record(GCWriter *,const float *,const float *,size_t);
+extern int gc_recover(int);
+extern float gc_gain(GCLevel *,const float *,float *,size_t,bool,float);
 enum {binsPerSec=40, timelineBins=binsPerSec*16};
 
 @implementation GCCapture {
@@ -316,9 +325,7 @@ enum {binsPerSec=40, timelineBins=binsPerSec*16};
         // The recovery file keeps our standard interleaved layout. No app tap or side file.
         dispatch_sync(_writer,^{self->_rate=48000;self->_fault=nil;[self clearTake];});
         __weak GCCapture *weak=self;
-        __block float smooth=1;
-        __block float automatic=1;
-        __block double quiet=0;
+        __block GCLevel gain={1,1,0};
         _microphone.roomInput=^(NSData *data,double hz){
             GCCapture *owner=weak;
             if(!owner || (owner->_mode!=Recording && owner->_mode!=Armed))return;
@@ -330,27 +337,7 @@ enum {binsPerSec=40, timelineBins=binsPerSec*16};
             float requested=powf(10,owner.roomDB/20.f);
             for(size_t i=0,n=data.length/sizeof(float);i<n;){
                 size_t count=MIN(n-i,2048);
-                // Follow speech slowly, avoid lifting silence, and catch loud peaks.
-                float peak=0,energy=0;
-                for(size_t j=0;j<count;j++){
-                    float x=mono[i+j];peak=fmaxf(peak,fabsf(x));energy+=x*x;
-                }
-                float rms=sqrtf(energy/count);
-                if(autoLevel){
-                    quiet=rms>.003?0:quiet+count/hz;
-                    float target=quiet>.65?1:(rms>.003?fminf(7.94f,fmaxf(.4f,.095f/rms)):automatic);
-                    automatic+=(target-automatic)*(1-expf(-(float)count/(float)(hz*(target<automatic?.14:1.1))));
-                    requested=automatic;
-                }else automatic=1;
-                float ceiling=(autoLevel||requested>1)?.94f/fmaxf(peak,.00001f):1;
-                smooth=fminf(smooth,ceiling);
-                float next=fminf(requested,ceiling);
-                float step=(next-smooth)/count;
-                for(size_t j=0;j<count;j++){
-                    smooth+=step;pairs[2*j]=pairs[2*j+1]=mono[i+j]*smooth;
-                }
-                smooth=next;
-                owner.appliedDB=20*log10f(smooth);
+                owner.appliedDB=gc_gain(&gain,mono+i,pairs,count,autoLevel,requested);
                 [owner storeFrames:pairs count:count];i+=count;
             }
         };
@@ -393,44 +380,13 @@ enum {binsPerSec=40, timelineBins=binsPerSec*16};
         _armedFrames+=n;return;
     }
     if(_mode!=Recording)return;
-    size_t accepted=MIN((uint64_t)n,maxFrames-_frames);
-    int code=writeAt(_fd,pairs,accepted*8,44+(off_t)_frames*8);
-    if(code){_fault=ioError(@"Could not write recording",code);return;}
-    if(_original && _appFD>=0) {
-        int trackError=writeAt(_appFD,_original,accepted*8,44+(off_t)_frames*8);
-        if(trackError) _fault=ioError(@"Could not write the separate playback track",trackError);
-    }
-    for(size_t j=0;j<accepted;) {
-        uint64_t index=_frames+j,bucket=index*binsPerSec/(uint64_t)_rate;
-        uint64_t next=((bucket+1)*(uint64_t)_rate+binsPerSec-1)/binsPerSec;
-        size_t span=MIN(accepted-j,next-index);
-        Peak p={0};
-        for(size_t k=j;k<j+span;k++) {
-            if(_original) {
-                p.l=fmaxf(p.l,fmaxf(fabsf(_original[2*k]),fabsf(_original[2*k+1])));
-                p.r=fmaxf(p.r,fabsf(2*pairs[2*k]-_original[2*k]));
-            } else {
-                p.l=fmaxf(p.l,fabsf(pairs[2*k]));
-                p.r=fmaxf(p.r,fabsf(pairs[2*k+1]));
-            }
-        }
-        Peak *recent=&_recent[bucket%timelineBins];
-        if(index==(bucket*(uint64_t)_rate+binsPerSec-1)/binsPerSec)*recent=(Peak){0};
-        recent->l=fmaxf(recent->l,p.l);recent->r=fmaxf(recent->r,p.r);
-        uint64_t meterWindow=bucket/4;
-        if(meterWindow!=_meterBucket){_meterBucket=meterWindow;_meter=(Peak){0};}
-        _meter.l=fmaxf(_meter.l,p.l);_meter.r=fmaxf(_meter.r,p.r);
-        if(p.l>1e-8f || p.r>1e-8f) _lastSignal=index+span;
-        j+=span;
-    }
-    _frames+=accepted;
-    if(accepted!=n){_fault=problem(@"The WAV reached its 4 GB size limit. The captured audio is available to save.",EFBIG);return;}
-    if(_frames-_lastCheckpoint>=(uint64_t)_rate) {
-        GCWav h=wavHeader((uint32_t)_rate,_frames);
-        code=writeAt(_fd,&h,sizeof(h),0);
-        if(code)_fault=ioError(@"Could not checkpoint the WAV header",code);
-        _lastCheckpoint=_frames;
-    }
+    GCWriter state={_fd,_appFD,(uint32_t)_rate,binsPerSec,_frames,_lastCheckpoint,
+        _lastSignal,_meterBucket,_meter,_recent,timelineBins};
+    int code=gc_record(&state,pairs,_original,n);
+    _frames=state.frames;_lastCheckpoint=state.checkpoint;_lastSignal=state.signal;
+    _meterBucket=state.meterBucket;_meter=state.meter;
+    if(code==EFBIG)_fault=problem(@"The WAV reached its 4 GB size limit. The captured audio is available to save.",code);
+    else if(code)_fault=ioError(@"Could not write recording or playback track",code);
 }
 - (void)drainFIFO { [self drainFIFOFlushing:NO]; }
 - (void)drainFIFOFlushing:(BOOL)flush {
@@ -593,14 +549,8 @@ enum {binsPerSec=40, timelineBins=binsPerSec*16};
 + (BOOL)recoverWAVAtURL:(NSURL *)url error:(NSError **)err {
     int fd=open(url.fileSystemRepresentation,O_RDWR|O_CLOEXEC|O_NOFOLLOW);
     if(fd<0)return failWith(err,ioError(@"Could not open the interrupted take",errno));
-    GCWav h;uint64_t frames=0;BOOL ok=readFileInfo(fd,&h,&frames,err);
-    if(ok){
-        h=wavHeader(h.rate,frames);
-        int code=writeAt(fd,&h,sizeof(h),0);
-        if(!code && ftruncate(fd,44+(off_t)frames*8))code=errno;
-        if(!code && fsync(fd))code=errno;
-        if(code)ok=failWith(err,ioError(@"Could not repair the recording header",code));
-    }
+    int code=gc_recover(fd);
+    BOOL ok=!code || failWith(err,ioError(@"Could not repair the recording header",code));
     close(fd);return ok;
 }
 + (NSDictionary *)overviewAtURL:(NSURL *)url error:(NSError **)err {
