@@ -48,3 +48,7 @@ The [build script](build.sh) compiles the [Rust and Objective-C source](src/) fo
 ## Third-party software
 
 See [libraries, models and licenses](THIRD_PARTY.md) for credits and redistribution terms.
+
+## License
+
+Ghost Cable's original code and documentation use the [MIT license](LICENSE). The [name, icon and ghost artwork](BRANDING.md) are separate. If you distribute a fork, give it your own name and artwork.
