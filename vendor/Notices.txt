@@ -1,0 +1,19 @@
+Ghost Cable 2.0 includes the following third-party software and model.
+whisper.cpp v1.8.3, MIT, https://github.com/ggml-org/whisper.cpp
+OpenAI Whisper Small multilingual, MIT, https://github.com/openai/whisper
+GGML conversion from https://huggingface.co/ggerganov/whisper.cpp
+LAME 3.100, LGPL, https://lame.sourceforge.io/
+The original LAME tarball is bundled. The macOS library was built with
+--disable-frontend --disable-static after removing the obsolete lame_init_old
+export from include/libmp3lame.sym. Replace the dylib under Contents/Frameworks
+and re-sign locally to use a compatible build.
+
+Speaker detection: k2-fsa/sherpa-onnx v1.12.20 universal macOS C API and ONNX Runtime 1.17.1.
+Models from github.com/k2-fsa/sherpa-onnx/releases: sherpa-onnx-pyannote-segmentation-3-0/model.onnx and 3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx.
+See bundled segmentation, Sherpa, ORT and 3D-Speaker license files.
+
+Edge-Punct-Casing by frankyoujian (Apache License 2.0, see Sherpa-License.txt)
+https://huggingface.co/frankyoujian/Edge-Punct-Casing
+Sherpa-ONNX online English punctuation release 2024-08-06
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/punctuation-models
+model.int8.onnx and bpe.vocab redistributed as edge.onnx and edge.txt.

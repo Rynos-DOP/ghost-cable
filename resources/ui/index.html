@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Ghost Cable</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="ghost.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="library.js" defer></script>
+</head>
+<body data-mode="ready">
+<main class="window" aria-label="Ghost Cable recorder">
+  <header><strong>Ghost Cable</strong><nav><button id="recTab" class="selected">Recorder</button><button id="meetingTab">Meeting</button><button id="libTab">Library</button></nav>
+    <button id="settings" title="Transcription settings" aria-label="Transcription settings">⚙</button>
+  </header>
+  <div class="layout">
+    <aside class="side" aria-label="Recording information">
+      <div class="lcd-frame"><div class="ghost-glass">
+        <canvas id="ghost" width="288" height="288" role="img" aria-label="Ghost waiting to record"></canvas>
+        <span class="ghost-question" id="ghostQuestion" hidden>Where?</span>
+      </div></div>
+      <div class="time-module"><div class="label" id="totalLabel">Total recorded</div>
+        <output id="totalTime" aria-labelledby="totalLabel" aria-live="off" class="total-output">00:00:00</output>
+      </div>
+      <div class="source">
+        <div id="gainBox" class="levelControl" hidden>
+          <label for="micDB">Mic gain</label><output id="dbRead">0 dB</output>
+          <label><input id="autoLevel" type="checkbox"> Auto</label>
+          <input id="micDB" type="range" min="-12" max="18" value="0">
+        </div>
+        <button type="button" class="format-shortcut" id="sourceShortcut" aria-haspopup="dialog" title="Choose a recording source and pre-roll">Source <span id="sourceName">Mac output</span></button>
+        <button type="button" class="format-shortcut" id="formatShortcut" aria-haspopup="dialog" title="Choose the export format">Format <span id="formatSummary">WAV</span></button>
+        <button id="micShortcut" class="format-shortcut">Microphone <span id="micName">Off</span></button>
+        <button id="speechShortcut" class="format-shortcut">Transcribe <span id="policyName">Ask</span></button>
+        <div id="remaining"></div><div id="version" class="version" aria-label="Application version"></div>
+      </div>
+      <div id="shelf" hidden>
+        <div id="filters"></div>
+        <button class="normal" id="import">↓　Import audio</button>
+        <div id="shelfVersion" class="version"></div>
+      </div>
+    </aside>
+    <section class="instrument" aria-label="Audio recorder">
+      <div id="roomSetup" hidden>
+        <select id="roomMic" aria-label="Room microphone"></select>
+        <select id="roomCount" aria-label="Meeting speakers"><option value="0">Auto speakers</option></select>
+      </div>
+      <div>
+        <div class="wave-heading"><h2 id="waveTitle">Stereo waveform</h2><span class="micro" id="screenInfo"></span></div>
+        <div class="lcd-frame wave-frame"><div class="wave-glass">
+          <div class="wave-inner">
+            <div class="lanes" aria-hidden="true"><b>L</b><b>R</b></div>
+            <div class="plot" id="plot">
+              <canvas id="wave" aria-label="Recorded stereo waveform"></canvas>
+              <button id="inHandle" class="handle" role="slider" aria-label="Trim start" hidden><span>IN</span></button>
+              <button id="outHandle" class="handle" role="slider" aria-label="Trim end" hidden><span>OUT</span></button>
+            </div>
+          </div>
+          <div id="ruler" class="ruler" aria-hidden="true"></div>
+        </div></div>
+        <div class="review" id="reviewBar" hidden><button id="preview" class="quiet-btn">▶ Play selection</button><span id="bounds" class="bounds"></span><button id="reviewSave" class="quiet-btn">Save…</button></div>
+      </div>
+      <div id="captionBox" hidden></div><div class="monitor levelControl" hidden><label>Playback <input type="range" min="-30" max="18" value="0"></label><output>0 dB</output><button type="button" title="Return to original level">Reset</button></div><div class="levels">
+        <div class="meter-heading"><h2>Peak level</h2><span class="micro">dBFS</span></div>
+        <div id="scale" class="scale" aria-hidden="true"></div>
+        <div class="meter-row"><b>L</b><div id="levelL" class="leds" role="meter" aria-label="Left peak level" aria-valuemin="-60" aria-valuemax="0"></div></div>
+        <div class="meter-row"><b>R</b><div id="levelR" class="leds" role="meter" aria-label="Right peak level" aria-valuemin="-60" aria-valuemax="0"></div></div>
+      </div>
+      <div id="roomOptions" hidden><label><input type="checkbox" id="autoRoom"> Transcribe after saving</label><select id="roomEngine" aria-label="Meeting transcription engine"></select><label title="Local Parakeet v3 preview"><input id="liveEnabled" type="checkbox"> Live captions</label></div>
+      <div class="transport">
+        <button id="rec" disabled aria-label="Record" title="Start recording"><span class="disc"></span><span class="rec-tag" aria-hidden="true">REC</span><span id="sectionTime" class="rec-label">00:00:00</span></button>
+        <button id="pause" class="key" aria-label="Pause recording" title="Pause recording" disabled><span class="pause-glyph" aria-hidden="true"></span></button>
+        <button id="stop" class="key" aria-label="Stop recording" title="Stop and choose where to save" disabled><span class="stop-glyph" aria-hidden="true"></span></button>
+      </div>
+      <div class="take-actions" id="takeActions" hidden>
+        <button id="editAgain" class="quiet-btn">Preview &amp; trim</button>
+        <button id="saveAgain" class="quiet-btn">Save take…</button>
+        <button id="newTake" class="quiet-btn">New take</button>
+      </div>
+      <p id="note" class="note" role="status"></p>
+      <div id="job" hidden></div>
+    </section>
+    <section id="library" hidden>
+      <button id="back" hidden>‹　Recordings</button>
+      <div class="libHead"><h1 id="libTitle">Recordings</h1><input type="search" id="search" placeholder="Search recordings" aria-label="Search"></div>
+      <div id="reviewTools" hidden><button id="readView">Conversation</button><button id="editView">All passages</button><button id="checkView">Needs review</button><button id="nextFlag">Next flag →</button></div>
+      <div id="list"></div>
+      <div id="dock"><div class="monitor levelControl" hidden><label>Playback <input type="range" min="-30" max="18" value="0"></label><output>0 dB</output><button type="button" title="Return to original level">Reset</button></div>
+        <button id="listen" aria-label="Play or pause">▶</button>
+        <div class="lcd-frame"><div class="wave-glass"><span id="playTime"></span><canvas id="scrub" width="900" height="84" aria-label="Seek audio"></canvas><span id="duration"></span></div></div>
+        <button id="openText" class="normal primary">Transcribe</button>
+      </div>
+      <div id="speechProgress" hidden><span></span><progress aria-label="Job progress" max="1"></progress></div>
+      <div id="libNote" role="status"></div>
+    </section>
+  </div>
+</main>
+<dialog id="speechSheet">
+  <h2>Local transcription</h2>
+  <div class="settings-row"><label for="engine">Engine</label><select id="engine"></select></div>
+  <p id="engineHint" class="settings-hint"></p>
+  <div class="settings-row"><label for="policy">On save</label><select id="policy"><option value="ask">Ask me</option><option value="auto">Transcribe automatically</option><option value="off">Off</option></select></div>
+  <div class="settings-row"><label for="lang">Language</label><select id="lang"><option value="auto">Detect automatically</option><option value="en">English</option><option value="zh">Chinese</option><option value="ja">Japanese</option><option value="ko">Korean</option><option value="fr">French</option><option value="es">Spanish</option><option value="de">German</option><option value="pt">Portuguese</option><option value="it">Italian</option></select></div>
+  <div class="settings-row"><label for="voices">Mixed audio</label><select id="voices"><option value="1">Skip speaker detection</option><option value="2">2 speakers</option><option value="3">3 speakers</option><option value="4">4 speakers</option><option value="5">5 speakers</option><option value="6">6 speakers</option><option value="7">7 speakers</option><option value="8">8 speakers</option></select></div>
+  <div class="settings-row"><label for="callers">Callers</label><select id="callers"><option value="0">Detect automatically</option><option value="1">One caller</option><option value="2">2 callers</option><option value="3">3 callers</option><option value="4">4 callers</option><option value="5">5 callers</option><option value="6">6 callers</option><option value="7">7 callers</option><option value="8">8 callers</option></select></div>
+  <p class="settings-hint">Callers counts voices on the source only. Your microphone stays separate.</p>
+  <p id="modelName"></p><button class="quiet-btn" id="chooseModel">Choose Whisper .bin…</button> <button class="quiet-btn" id="resetModel">Use built-in</button>
+  <p class="settings-hint">Custom .bin files apply to Whisper only. All engines run locally.</p>
+  <div class="sheet-actions"><button class="normal primary" id="doneSpeech">Done</button></div>
+</dialog>
+<dialog id="mixSheet">
+  <h2>Export audio</h2>
+  <div id="faders">
+    <label>Layout <select id="routing"><option value="split">Split stereo</option><option value="mixed">Mixed</option><option value="tracks">Multitrack</option></select></label>
+    <p class="settings-hint" id="routeHint"></p><label>App <input id="appLevel" type="range" min="0" max="100" value="50"><output>50%</output></label>
+    <label>Mic <input id="micLevel" type="range" min="0" max="100" value="50"><output>50%</output></label></div>
+  <div class="sheet-actions"><button class="normal" id="closeMix">Cancel</button><button class="normal primary" id="exportWav">WAV…</button><button class="normal primary" id="exportMp3">MP3…</button></div>
+</dialog>
+<dialog id="formatSheet" aria-labelledby="formatTitle">
+  <h2 id="formatTitle">Export format</h2>
+  <div class="settings-row"><label for="prefsFormat">Format</label><select id="prefsFormat"><option value="wav">WAV · 32-bit float</option><option value="mp3">MP3</option></select></div>
+  <div class="settings-row" id="bitrateRow" hidden><label for="prefsBitrate">Bitrate</label><select id="prefsBitrate"><option value="192">192 kbps</option><option value="256">256 kbps</option><option value="320">320 kbps</option></select></div>
+  <p class="settings-hint">You can also choose the format when saving a take.</p>
+  <div class="sheet-actions"><button class="normal primary" id="doneFormat">Done</button></div>
+</dialog>
+<dialog id="sourceSheet" aria-labelledby="sourceTitle">
+  <h2 id="sourceTitle">Recording source</h2>
+  <div class="settings-row"><label for="sourceSelect">Source</label><select id="sourceSelect"><option value="system">Mac output</option></select></div>
+  <div class="settings-row"><label for="microphoneSelect">Microphone</label><select id="microphoneSelect"><option value="">Off</option></select></div>
+  <label class="source-row"><input id="preRoll" type="checkbox">Arm five-second pre-roll</label>
+  <p class="settings-hint">While armed, Ghost Cable keeps the last five seconds of this source for the start of your next take.</p>
+  <div class="sheet-actions"><button class="normal primary" id="doneSource">Done</button></div>
+</dialog>
+</body>
+</html>

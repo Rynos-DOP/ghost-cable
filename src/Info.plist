@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Ghost Cable</string>
+	<key>CFBundleExecutable</key>
+	<string>GhostCable</string>
+	<key>CFBundleIconFile</key>
+	<string>GhostCable.icns</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.recordmacaudio.outputrecorder</string>
+	<key>CFBundleName</key>
+	<string>Ghost Cable</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>2.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>14</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.2</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Capture stereo audio from your Mac or a selected app, then save it as WAV or MP3.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Include your selected microphone alongside app playback in one recording.</string>
+</dict>
+</plist>
