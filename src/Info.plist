@@ -17,7 +17,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>2.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>14</string>
+	<string>15</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.2</string>
 	<key>NSAudioCaptureUsageDescription</key>
@@ -26,5 +26,13 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Include your selected microphone alongside app playback in one recording.</string>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://ghost-cable.pages.dev/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>aFiBnutbIhz4MgIGwPDvmS64/vtRjSGOLe1OJ9Tatmc=</string>
 </dict>
 </plist>

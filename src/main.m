@@ -1,3 +1,4 @@
+#import <Sparkle/Sparkle.h>
 #import <Cocoa/Cocoa.h>
 #import <AVFoundation/AVFoundation.h>
 #import <WebKit/WebKit.h>
@@ -21,7 +22,10 @@ static NSString *stem(NSString *name) {
     return oneOf(name.pathExtension.lowercaseString,@[@"mp3",@"wav"])?name.stringByDeletingPathExtension:name;
 }
 
-@interface Recorder : NSObject <NSApplicationDelegate,NSWindowDelegate,WKScriptMessageHandler,WKNavigationDelegate> {
+@interface Recorder : NSObject <NSApplicationDelegate,NSWindowDelegate,WKScriptMessageHandler,WKNavigationDelegate,SPUUpdaterDelegate> {
+    SPUStandardUpdaterController *updates;
+    NSURLSessionDataTask *activityTask;
+    double lastAttempt;
     NSWindow *window;
     WKWebView *web;
     NSURL *indexURL,*store,*draft,*metadata;
@@ -116,9 +120,18 @@ static NSString *stem(NSString *name) {
     NSAlert *a=[NSAlert new];a.messageText=@"Ghost Cable could not open";a.informativeText=message;
     [a runModal]; [NSApp terminate:nil];
 }
+#include "Distribution.inc"
 - (void)installMenus {
     NSMenu *bar=[NSMenu new];NSMenuItem *app=[NSMenuItem new];[bar addItem:app];app.submenu=[NSMenu new];
     [app.submenu addItemWithTitle:@"About Ghost Cable" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+#ifndef GHOST_CABLE_TESTING
+    updates=[[SPUStandardUpdaterController alloc] initWithStartingUpdater:YES updaterDelegate:self userDriverDelegate:nil];
+    [app.submenu addItemWithTitle:@"Check for Updates…" action:@selector(checkForUpdates:) keyEquivalent:@""].target=updates;
+    NSMenuItem *automatic=[app.submenu addItemWithTitle:@"Check Automatically" action:@selector(toggleChecks:) keyEquivalent:@""];
+    automatic.target=self;automatic.state=updates.updater.automaticallyChecksForUpdates?1:0;
+    [app.submenu addItemWithTitle:@"Anonymous activity…" action:@selector(activityPreference:) keyEquivalent:@""].target=self;
+    if(![prefs objectForKey:@"activityOptIn"])dispatch_async(dispatch_get_main_queue(),^{[self activityPreference:nil];});
+#endif
     [app.submenu addItem:NSMenuItem.separatorItem];
     [app.submenu addItemWithTitle:@"Quit Ghost Cable" action:@selector(terminate:) keyEquivalent:@"q"];
     NSMenuItem *edit=[NSMenuItem new];edit.title=@"Edit";edit.submenu=[[NSMenu alloc] initWithTitle:@"Edit"];[bar addItem:edit];
@@ -312,7 +325,7 @@ static NSString *stem(NSString *name) {
         if(attrs && [attrs[NSFileSize] unsignedLongLongValue]<=44)[NSFileManager.defaultManager removeItemAtURL:draft error:nil];
         [self push];return;
     }
-    [self resetCaption];name=defaultName();saved=NO;overview=nil;notice=@"";mode=@"recording";rate=capture.sampleRate;
+    [self noteActivity];[self resetCaption];name=defaultName();saved=NO;overview=nil;notice=@"";mode=@"recording";rate=capture.sampleRate;
     total=segment=inTime=outTime=0;[self persist];[self push];
 }
 - (void)finishTake:(BOOL)showSheet {
@@ -364,6 +377,7 @@ static NSString *stem(NSString *name) {
     if(![a isKindOfClass:NSString.class])return;
     if([a isEqual:@"ready"]){uiReady=YES;needsWave=YES;libraryDirty=YES;[self push];return;}
     if (!uiReady || shuttingDown)return;
+    if([@[@"record",@"lib.play",@"lib.transcribe",@"lib.import",@"lib.detect",@"lib.retry",@"save"] containsObject:a])[self noteActivity];
     if([a isEqual:@"levels"]){
         if(msg[@"micDB"]){capture.roomDB=MAX(-12,MIN(18,[msg[@"micDB"] floatValue]));[prefs setFloat:capture.roomDB forKey:@"roomDB"];}
         if(msg[@"autoLevel"]){capture.autoLevel=[msg[@"autoLevel"] boolValue];[prefs setBool:capture.autoLevel forKey:@"autoLevel"];}

@@ -4,7 +4,19 @@
 
 Ghost Cable records Mac playback through Core Audio. It captures stereo audio at the source sample rate in a 32-bit floating-point take. When you save, you can keep the original quality as WAV or export an MP3.
 
-## Version 2.0.0 · build 11
+## [Download Ghost Cable for Mac](https://github.com/Rynos-DOP/ghost-cable/releases/latest)
+
+macOS 14.2 or later · Apple silicon and Intel · tester build 15
+
+Download **GhostCable-15.zip** from Releases, unzip it and move Ghost Cable to Applications. This build is ad-hoc signed. Apple has not notarized it, so macOS may block first launch. No GitHub account is needed. Use **Ghost Cable → Check for Updates…** to download and install signed releases. Automatic checks can be disabled in the same menu. Finish your recording before updating.
+
+### Privacy
+
+Recording, speech recognition and speaker detection run locally. Update checks contact Cloudflare and downloads use GitHub. **Anonymous activity…** is optional. With consent, the app sends a random ID when used, normally at most daily. Cloudflare receives the connection IP. The counter stores a hash of the ID with a rolling 30-day expiration. It collects no recordings, transcripts, names, email addresses, MAC addresses or IP addresses in the counter. Decline or disable it in the app menu to stop future check-ins. Existing entries expire automatically.
+
+[Report a problem](https://github.com/Rynos-DOP/ghost-cable/issues) without attaching private audio or transcripts. [Release and activity instructions](distribution/README.md).
+
+## Recording and transcription
 
 Choose **Transcribe** on the left for **Ask me** (default), automatic transcription after saving, or **Off**. The bundled multilingual Whisper Small model runs locally. Settings also accepts a compatible whisper.cpp GGML model file. Keep a custom model in place while using it.
 
@@ -33,24 +45,17 @@ Canceling the save window keeps the take available for trimming or exporting aga
 
 If the meters stay flat while audio is playing, check the selected source and Ghost Cable's system audio recording access in **System Settings → Privacy & Security**.
 
-## Record a single Chrome tab
-
-Open the [browser recorder](browser/Record%20Website%20Audio.html) in Google Chrome. Click **Choose tab and record**, select the music tab, enable **Share tab audio**, and click **Share**. After playback, click **Stop recording** and download the clip. It saves AAC in an M4A file when available, with WebM/Opus as a fallback.
-
 ## Build and test
 
 With Xcode Command Line Tools, a current macOS SDK, and Rust with the aarch64-apple-darwin and x86_64-apple-darwin targets installed, run these commands from the project folder.
 
 ```sh
+./distribution/setup.sh
 ./build.sh
-./tests/test.sh
+bash tests/test.sh
 ```
 
 The [build script](build.sh) compiles the [Rust and Objective-C source](src/) for Apple silicon and Intel, packages the interface and native LAME encoder and whisper.cpp helper from vendor/, generates the app icon, and signs **Ghost Cable.app** locally. The [audio tests](tests/) exercise the recorder using generated stereo samples, including pause and resume, pre-roll, waveform and meter readings, and recovery of an interrupted WAV. They also compare trimmed WAV samples with the original and decode MP3 exports at all three bitrates. Run the tests in a normal Mac terminal so they can access the system audio decoder.
-
-## Artwork
-
-**Dead Air**, concept 2, is the app icon. The [artwork folder](artwork/) includes all six full-resolution PNGs, the original microphone reference, and the ImageGen prompts. [View the six designs side by side](artwork/Ghost%20Cable%20Icon%20Lineup.png).
 
 ### Build 11 transcription
 

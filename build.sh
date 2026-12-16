@@ -20,9 +20,12 @@ trap 'exit 1' HUP INT TERM
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$iconset"
 cp "$project/src/Info.plist" "$bundle/Contents/Info.plist"
 cp "$project/resources/speech.py" "$bundle/Contents/Resources/"
-ditto "$project/resources/ui" "$bundle/Contents/Resources/ui"
+mkdir -p "$bundle/Contents/Resources/ui"
+cp "$project/resources/ui/"*.css "$project/resources/ui/"*.html "$project/resources/ui/"*.js "$project/resources/ui/GhostDots.ttf" "$bundle/Contents/Resources/ui/"
 frameworks="$bundle/Contents/Frameworks"
 mkdir -p "$frameworks"
+ditto "$project/.deps/Sparkle.framework" "$frameworks/Sparkle.framework"
+cp "$project/.deps/LICENSE" "$bundle/Contents/Resources/Sparkle-LICENSE.txt"
 "$project/rust-build.sh" "$stage"
 cp "$project/vendor/"*.onnx "$bundle/Contents/Resources/"
 for lib in libonnxruntime.1.17.1.dylib libsherpa-onnx-c-api.dylib; do
@@ -48,7 +51,7 @@ done
 
 /usr/bin/xcrun --sdk macosx clang -arch arm64 -arch x86_64 -mmacosx-version-min=14.2 \
     -fobjc-arc -O2 "$project/src/main.m" "$project/src/Library.m" "$project/src/GCCapture.m" "$project/src/GCMicrophone.m" "$project/src/Export.m" \
-    -framework NaturalLanguage -L"$frameworks" -lsherpa-onnx-c-api -framework Cocoa -framework CoreAudio -framework CoreMedia -framework AVFAudio -framework AVFoundation -framework WebKit "$stage/libghost.a" "$frameworks/libmp3lame.0.dylib" -Wl,-rpath,@executable_path/../Frameworks -framework Security -framework SystemConfiguration \
+    -F"$frameworks" -framework Sparkle -framework NaturalLanguage -L"$frameworks" -lsherpa-onnx-c-api -framework Cocoa -framework CoreAudio -framework CoreMedia -framework AVFAudio -framework AVFoundation -framework WebKit "$stage/libghost.a" "$frameworks/libmp3lame.0.dylib" -Wl,-rpath,@executable_path/../Frameworks -framework Security -framework SystemConfiguration \
     -framework AudioToolbox -framework UniformTypeIdentifiers -o "$bundle/Contents/MacOS/GhostCable"
 /usr/bin/codesign --force --sign - "$bundle"
 /usr/bin/codesign --verify --strict "$bundle"

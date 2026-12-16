@@ -1,4 +1,4 @@
-@font-face{font-family:NDot;src:url("NDot-57.otf") format("opentype");font-display:block}
+@font-face{font-family:NDot;src:url("GhostDots.ttf") format("truetype");font-display:block}
 :root{--ink:#20211f;--blue:#002f6c;--record:#d71920;--screen:#c6cfad;--lcd-ink:#35432c;--line:#aaa8a0;--panel:#e2dfd9;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
 *{box-sizing:border-box}
 body{margin:0;min-height:100svh;display:grid;place-items:center;padding:clamp(10px,3vw,50px);background:#d1d0ca;color:var(--ink);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
