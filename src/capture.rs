@@ -160,8 +160,7 @@ pub unsafe extern "C" fn gc_record(w: &mut Writer, p: *const f32, x: *const f32,
 #[repr(C)]
 pub struct Level {
     smooth: f32,
-    automatic: f32,
-    quiet: f64,
+    detector: crate::enhance::Dynamics,
 }
 #[no_mangle]
 pub unsafe extern "C" fn gc_gain(
@@ -181,27 +180,18 @@ pub unsafe extern "C" fn gc_gain(
     }
     let rms = (energy / n as f32).sqrt();
     let requested = if auto {
-        s.quiet = if rms > 0.003 {
-            0.
-        } else {
-            s.quiet + n as f64 / 48000.
-        };
-        let target = if s.quiet > 0.65 {
-            1.
-        } else if rms > 0.003 {
-            (0.095 / rms).clamp(0.4, 7.94)
-        } else {
-            s.automatic
-        };
-        let time = if target < s.automatic { 0.14 } else { 1.1 };
-        s.automatic =
-            (target - s.automatic).mul_add(1. - (-(n as f32) / (48000. * time)).exp(), s.automatic);
-        s.automatic
+        crate::enhance::target(rms, peak, n as f32 / 48000., &mut s.detector, false)
     } else {
-        s.automatic = 1.;
+        s.detector = crate::enhance::Dynamics {
+            gain: 1.,
+            envelope: 0.,
+            quiet: 0.,
+        };
         manual
     };
-    let ceiling = if auto || requested > 1. {
+    let ceiling = if auto {
+        16.
+    } else if requested > 1. {
         0.94 / peak.max(0.00001)
     } else {
         1.
@@ -211,7 +201,8 @@ pub unsafe extern "C" fn gc_gain(
     let step = (next - s.smooth) / n as f32;
     for (&sample, pair) in mono.iter().zip(stereo.chunks_exact_mut(2)) {
         s.smooth += step;
-        pair.fill(sample * s.smooth)
+        let x = sample * s.smooth;
+        pair.fill(if auto { crate::enhance::limit(x) } else { x })
     }
     s.smooth = next;
     20. * next.log10()

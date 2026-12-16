@@ -13,4 +13,4 @@ The libraries, models and tools below keep their own licenses. The links point t
 
 [Build details and model sources](vendor/Notices.txt) describe the converted models and the LAME build. The app includes the LAME source archive. To use a compatible modified library, replace libmp3lame.0.dylib in vendor and rebuild Ghost Cable. Keep the notices and corresponding source with any redistributed binaries.
 
-Parakeet, FluidAudio and Qwen are optional local installations. The Build 15 app download does not include them.
+The optional Build 17 caption helper links [FluidAudio](https://github.com/FluidInference/FluidAudio) and its dependencies. See the [license and notices](vendor/FluidAudio-LICENSE.txt). Parakeet models, the FluidAudio CLI and Qwen remain separate local installations.

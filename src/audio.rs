@@ -105,3 +105,6 @@ pub unsafe extern "C" fn gc_remix(
 mod capture;
 mod catalog;
 mod pipeline;
+
+mod enhance;
+mod loudness;

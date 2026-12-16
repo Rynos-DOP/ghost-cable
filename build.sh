@@ -35,6 +35,10 @@ done
 xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min=14.2 -O2 "$project/src/voices.c" -L"$frameworks" -lsherpa-onnx-c-api -Wl,-rpath,@executable_path/../Frameworks -o "$bundle/Contents/MacOS/voices"
 codesign --force --sign - "$bundle/Contents/MacOS/voices"
 cp "$project/vendor/libmp3lame.0.dylib" "$frameworks/"
+if [ -x "$project/.deps/gc-captions" ]; then
+    cp "$project/.deps/gc-captions" "$bundle/Contents/MacOS/"
+    codesign --force --sign - "$bundle/Contents/MacOS/gc-captions"
+fi
 cp "$project/vendor/whisper-cli" "$bundle/Contents/MacOS/"
 cp "$project/vendor/"*.txt "$project/vendor/"*.bin "$project/vendor/"*.tar.gz "$bundle/Contents/Resources/"
 codesign --force --sign - "$frameworks/libmp3lame.0.dylib"

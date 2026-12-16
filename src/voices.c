@@ -2,6 +2,7 @@
 #include "../vendor/c-api.h"
 #include <stdio.h>
 #include "Refine.inc"
+#include "Consensus.inc"
 static int32_t progress(int32_t n,int32_t total,void *ctx){
     if(total>0){ printf("p %d\n",48*n/total); fflush(stdout); }
     return 0;
@@ -24,7 +25,7 @@ int main(int argc,char **argv){
     if(!r)return 4;
     int n=SherpaOnnxOfflineSpeakerDiarizationResultGetNumSegments(r);
     const SherpaOnnxOfflineSpeakerDiarizationSegment *s=SherpaOnnxOfflineSpeakerDiarizationResultSortByStartTime(r);
-    if(!refine(w,s,n,SherpaOnnxOfflineSpeakerDiarizationResultGetNumSpeakers(r),&config.embedding))
+    if(!(config.clustering.num_clusters<1 && consensus(w,s,n,&config.embedding)) && !refine(w,s,n,SherpaOnnxOfflineSpeakerDiarizationResultGetNumSpeakers(r),&config.embedding))
     for(int i=0;s && i<n;i++)printf("s %d %d %d\n",(int)(1000*s[i].start),(int)(1000*s[i].end),s[i].speaker);
     SherpaOnnxOfflineSpeakerDiarizationDestroySegment(s);
     SherpaOnnxOfflineSpeakerDiarizationDestroyResult(r);

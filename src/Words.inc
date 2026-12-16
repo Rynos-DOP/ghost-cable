@@ -33,8 +33,8 @@ static NSArray *passages(NSArray *words){
         NSMutableDictionary *prev=out.lastObject;
         NSString *text=prev[@"text"];
         NSInteger delta=[word[@"start"] integerValue]-[prev[@"end"] integerValue];
-        if(prev && [prev[@"speaker"] isEqual:word[@"speaker"]] && delta<450 &&
-           text.length+[word[@"text"] length]<85 && [word[@"end"] integerValue]-[prev[@"start"] integerValue]<7500 &&
+        if(prev && [prev[@"speaker"] isEqual:word[@"speaker"]] && delta<(text.length<26?1100:760) &&
+           text.length+[word[@"text"] length]<124 && [word[@"end"] integerValue]-[prev[@"start"] integerValue]<10500 &&
            ![text hasSuffix:@"?"] && ![text hasSuffix:@"."] && ![text hasSuffix:@"!"]){
             prev[@"text"]=[text stringByAppendingFormat:@"%@%@",[word[@"join"] boolValue]?@"":@" ",word[@"text"]];
             if([word[@"check"] boolValue])prev[@"check"]=@YES;

@@ -37,8 +37,14 @@ static NSArray *peaksFor(NSURL *url,double start,double length) {
 
 // Read only the saved range. An isolated source can be reconstructed from
 // synchronized Float32 masters before feeding the resampler.
-static BOOL renderAudio(NSURL *input,NSURL *side,NSURL *out,double start,double duration,
-                        float app,float mic,BOOL split,BOOL speech,NSError **error) {
+typedef struct {float gain,envelope,quiet;} GCDynamics;
+extern void gc_enhance(GCDynamics *,float *,size_t,float);
+extern void *gc_meter(double,bool);
+extern void gc_measure(void *,const float *,size_t);
+extern float gc_meter_finish(void *);
+extern void gc_master(float *,size_t,float);
+static BOOL renderProcessed(NSURL *input,NSURL *side,NSURL *out,double start,double duration,
+                        float app,float mic,BOOL split,BOOL speech,BOOL enhance,BOOL monoOutput,NSError **error) {
     ExtAudioFileRef inputFile=NULL,sideFile=NULL,dest=NULL;
     double hz=0;int64_t frames=0;
     if(!GCReadAudioInfo(input,&hz,&frames,error))return NO;
@@ -61,6 +67,16 @@ static BOOL renderAudio(NSURL *input,NSURL *side,NSURL *out,double start,double 
     }
     if(!rc)rc=ExtAudioFileCreateWithURL((__bridge CFURLRef)out,kAudioFileWAVEType,&target,NULL,0,&dest);
     if(!rc)rc=ExtAudioFileSetProperty(dest,kExtAudioFileProperty_ClientDataFormat,sizeof(stereo),&stereo);
+    SInt64 selected=left;
+    float scale=1;
+    for(int pass=enhance?0:1;pass<2 && !rc;pass++){
+    if(enhance && pass){
+        rc=ExtAudioFileSeek(inputFile,first);
+        if(!rc && side)rc=ExtAudioFileSeek(sideFile,first);
+        left=selected;
+    }
+    void *meter=pass?NULL:gc_meter(hz,monoOutput);
+    GCDynamics state={1,0,0};
     float pcm[8192],raw[8192];
     while(!rc && left>0){
         UInt32 n=(UInt32)MIN(4096,left);
@@ -76,7 +92,18 @@ static BOOL renderAudio(NSURL *input,NSURL *side,NSURL *out,double start,double 
             gc_remix(pcm,raw,n,split?0:app,mic);
             if(split)for(UInt32 j=0;j<n;j++)pcm[2*j]=(raw[2*j]+raw[2*j+1])*.5f*app;
         }
-        rc=ExtAudioFileWrite(dest,n,&block);left-=n;
+        if(enhance){
+            UInt32 stride=MAX(1,(UInt32)(hz/100));
+            for(UInt32 i=0;i<n;i+=stride)gc_enhance(&state,pcm+2*i,MIN(stride,n-i),(float)hz);
+        }
+        if(meter)gc_measure(meter,pcm,n);
+        else{
+            if(enhance)gc_master(pcm,n,scale);
+            rc=ExtAudioFileWrite(dest,n,&block);
+        }
+        left-=n;
+    }
+    if(meter)scale=gc_meter_finish(meter);
     }
     if(inputFile)ExtAudioFileDispose(inputFile);
     if(sideFile)ExtAudioFileDispose(sideFile);
@@ -84,6 +111,10 @@ static BOOL renderAudio(NSURL *input,NSURL *side,NSURL *out,double start,double 
     if(rc){*error=issue([NSString stringWithFormat:@"Audio conversion failed (%d).",(int)rc]);return NO;}
     return YES;
 }
+static BOOL renderAudio(NSURL *input,NSURL *side,NSURL *out,double start,double duration,float app,float mic,BOOL split,BOOL speech,NSError **error){
+    return renderProcessed(input,side,out,start,duration,app,mic,split,speech,NO,NO,error);
+}
+
 
 #include "Words.inc"
 static NSArray *recognize(NSURL *audio,NSURL *model,NSString *language,NSString *speaker,
@@ -288,6 +319,7 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
             };
             if(phase){
                 report(0);turns=voiceTurns(input,count,report);
+                if(count<0)turns=sustainedTurns(turns);
                 NSMutableSet *clusters=[NSMutableSet set];
                 for(NSArray *turn in turns)[clusters addObject:turn.lastObject];
                 return (int)clusters.count;
@@ -333,6 +365,7 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
 - (void)export:(NSMutableDictionary *)r destination:(NSURL *)dest format:(NSString *)kind bitrate:(NSInteger)quality
            app:(float)app mic:(float)mic layout:(NSString *)layout completion:(void (^)(BOOL,NSString *))completion {
     BOOL room=[r[@"source"] isEqual:@"Meeting"];
+    BOOL enhance=[layout isEqual:@"speech"];
     BOOL tracks=[layout isEqual:@"tracks"],split=[layout isEqual:@"split"];
     if(tracks)dest=child(dest.URLByDeletingLastPathComponent,[dest.lastPathComponent.stringByDeletingPathExtension stringByAppendingString:@" - Tracks"]);
     NSString *destinationKey=dest.URLByResolvingSymlinksInPath.path.lowercaseString;
@@ -373,9 +406,9 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
                 if(ok)ok=[files() moveItemAtURL:stage toURL:dest error:&error];
                 if(!ok)[files() removeItemAtURL:stage error:nil];
             }
-        }else if(ok && side && (split || app!=.5 || mic!=.5)){
+        }else if(ok && (enhance || (side && (split || app!=.5 || mic!=.5)))){
             remix=child(files().temporaryDirectory,[NSUUID.UUID.UUIDString stringByAppendingString:@".wav"]);
-            ok=renderAudio(src,side,remix,start,duration,app,mic,split,NO,&error);
+            ok=renderProcessed(src,side,remix,start,duration,app,mic,split,NO,enhance,room && [kind isEqual:@"wav"],&error);
         }
         if(ok && !tracks)ok=GCExportTake(remix?:src,dest,remix?0:start,remix?duration:start+duration,(room && [kind isEqual:@"wav"])?@"roomWav":kind,quality,progress,nil,&error);
         if(remix)[files() removeItemAtURL:remix error:nil];
@@ -441,7 +474,7 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
         [board clearContents];[board setString:text forType:NSPasteboardTypeString];message=@"Transcript copied.";return;
     }
     NSSavePanel *panel=[NSSavePanel savePanel];
-    panel.nameFieldStringValue=[r[@"title"] stringByAppendingPathExtension:kind];
+    panel.nameFieldStringValue=[([msg[@"layout"] isEqual:@"speech"]?[r[@"title"] stringByAppendingString:@" - Enhanced"]:r[@"title"]) stringByAppendingPathExtension:kind];
     panel.allowedContentTypes=@[[UTType typeWithFilenameExtension:kind]?:UTTypePlainText];
     [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse result){
         if(result!=NSModalResponseOK)return;
@@ -491,7 +524,7 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
     else if([action isEqual:@"lib.read"]){
         NSArray *snapshot=r[@"lines"];
         if(!snapshot.count || snapshot==readingLines)return YES;
-        BOOL restore=!r[@"engine"] || [r[@"engine"] isEqual:@"Whisper"];
+        BOOL restore=YES;
         NSURL *url=[self master:r];double base=[r[@"start"] doubleValue];
         readingLines=snapshot;readingRows=nil;sampleWaves=nil;
         dispatch_async(readingQueue,^{ @autoreleasepool {
@@ -598,7 +631,7 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
         NSString *kind=[msg[@"type"] isEqual:@"mp3"]?@"mp3":@"wav";
         panel.allowedContentTypes=@[[kind isEqual:@"wav"]?UTTypeWAV:UTTypeMP3];
         if([msg[@"layout"] isEqual:@"tracks"])panel.message=@"Creates a new “Name - Tracks” folder with source and microphone files.";
-        panel.nameFieldStringValue=[r[@"title"] stringByAppendingPathExtension:kind];
+        panel.nameFieldStringValue=[([msg[@"layout"] isEqual:@"speech"]?[r[@"title"] stringByAppendingString:@" - Enhanced"]:r[@"title"]) stringByAppendingPathExtension:kind];
         [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse result){
             if(result!=NSModalResponseOK)return;
             if([panel.URL.URLByResolvingSymlinksInPath.path hasPrefix:self->root.URLByDeletingLastPathComponent.path]){

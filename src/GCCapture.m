@@ -173,7 +173,7 @@ badFormat:
 
 typedef enum {Idle,Armed,Recording,Paused} GCMode;
 typedef struct {float l,r;} Peak;
-typedef struct {float smooth,automatic;double quiet;} GCLevel;
+typedef struct {float smooth,automatic,envelope,quiet;} GCLevel;
 typedef struct {
     int fd,side; uint32_t rate,bins;
     uint64_t frames,checkpoint,signal,meterBucket;
@@ -325,7 +325,7 @@ enum {binsPerSec=40, timelineBins=binsPerSec*16};
         // The recovery file keeps our standard interleaved layout. No app tap or side file.
         dispatch_sync(_writer,^{self->_rate=48000;self->_fault=nil;[self clearTake];});
         __weak GCCapture *weak=self;
-        __block GCLevel gain={1,1,0};
+        __block GCLevel gain={1,1,0,0};
         _microphone.roomInput=^(NSData *data,double hz){
             GCCapture *owner=weak;
             if(!owner || (owner->_mode!=Recording && owner->_mode!=Armed))return;

@@ -57,5 +57,17 @@ Whisper Small and the speaker detector ship inside the app. Optional engines use
 
 * Choose **Solo · 1 speaker** for one person. In Speaker review, **Combine as one speaker** corrects an existing single-track transcript. Undo detection restores the previous labels. Video passages stay separate.
 * **Mic gain** applies digital gain from −12 to +18 dB to the recorded room mic. Auto adjusts it during speech and limits peaks. Start at 0 dB. Music and room noise can also get louder. Use headphones when playing audio.
-* **Live captions** uses locally installed Parakeet v3 to preview the last eight seconds every few seconds. The text can change. Transcribe after saving creates the full transcript with your selected engine and speaker settings.
+* **Live captions** uses locally installed Parakeet v3. Build 17 previews up to six seconds of audio, requesting a refresh about once a second while the engine is ready. The text can change. Transcribe after saving creates the full transcript with your selected engine and speaker settings.
 * **Playback** changes only listening volume in the library, review and trim views. Reset returns to 0 dB. The setting is remembered and never affects exported audio.
+
+## Build 17 · Speech and speaker review
+
+**Recording.** In Meeting, turn on Auto beside Mic gain. The recorder adjusts levels according to recent speech energy, eases back during quiet stretches and softens peaks. It can still pick up room noise. Auto changes the incoming recording, so leave it off if you need fixed gain.
+
+**Listening.** In Library, choose Export audio and check Enhance speech. On split recordings choose Mixed first. The app measures the processed audio, aims for about −16 LUFS with a bounded gain adjustment and leaves headroom for encoding. It suggests a separate file name. The library master stays unchanged. Allow extra disk space for a temporary stereo WAV. Very quiet material can remain below the target.
+
+**Speakers.** Auto compares voices from sustained turns within each recording. In long meetings, short appearances may stay unassigned for you to review. This can include a guest, a video playing in the room or a participant who speaks only briefly. If you know the speaker count, you can set it explicitly. Choose Solo for a monologue.
+
+**Reading.** Conversation groups nearby passages by speaker. It uses punctuation, pauses and elapsed time to find paragraph breaks. English punctuation is suggested only when the model's words match the source. All passages keeps your editable transcript.
+
+**Live captions.** On Apple silicon with the optional Parakeet installation, the local helper warms up in Meeting mode. You can record while it loads. First use can take tens of seconds. The preview refreshes as new speech arrives and may revise words. Run a full transcription after saving for speaker labels and timestamps.

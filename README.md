@@ -27,6 +27,10 @@ Recording, speech recognition and speaker detection run locally. Update checks c
 
 [Report a problem](https://github.com/Rynos-DOP/ghost-cable/issues) without attaching private audio or transcripts. [Release and activity instructions](distribution/README.md).
 
+## Testing Build 17
+
+The development build adds adaptive microphone gain, optional speech enhancement on export, a second pass for automatic speaker detection, persistent local captions and updated paragraph breaks. See the [user guide](GUIDE.md) for the controls. The latest public download may be an earlier build.
+
 ## How it works
 
 In the 2.1 development build, Rust handles [recording and recovery](src/capture.rs), [audio remixing](src/audio.rs), [export and speech job stages](src/pipeline.rs) and [library file storage](src/catalog.rs). The [benchmark results](BENCHMARKS.md) compare it with Build 15.
@@ -52,3 +56,14 @@ See [libraries, models and licenses](THIRD_PARTY.md) for credits and redistribut
 ## License
 
 Ghost Cable's original code and documentation use the [MIT license](LICENSE). The [name, icon and ghost artwork](BRANDING.md) are separate. If you distribute a fork, give it your own name and artwork.
+
+### Optional persistent caption helper
+
+The release build can include a native Apple silicon helper. Build [FluidAudio](https://github.com/FluidInference/FluidAudio) at commit e2097ea7cca9e1457c927d16e3aea97053f0e3b0 with the command below inside its checkout. Then run the helper script from Ghost Cable after distribution/setup.sh and before build.sh.
+
+    swift build -c release --disable-default-traits --traits Diarizer
+
+    ./distribution/captions.sh /path/to/FluidAudio .deps/gc-captions
+    ./build.sh
+
+The helper uses an existing local Parakeet v3 model and does not download speech models. Without the helper, an existing FluidAudio CLI installation can still provide rolling previews. To test the resident helper with synthetic speech, run GC_TEST_LIVE=1 tests/integration.sh on a configured Mac.

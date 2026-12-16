@@ -37,7 +37,7 @@ int main(int argc,char **argv){@autoreleasepool{
     feed(.25,48000);
     assert(fabs(c.appliedDB-6)<.05);
     c.autoLevel=YES;feed(.01,48000*4);
-    assert(c.appliedDB>15 && c.appliedDB<=18);
+    assert(c.appliedDB>15 && c.appliedDB<=24);
     feed(.9,4800);assert([c finish:nil]);
     NSData *signal=[NSData dataWithContentsOfURL:boost];
     const float *samples=(const float *)((const char *)signal.bytes+44);

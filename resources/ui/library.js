@@ -111,6 +111,8 @@
   $('routing').onchange=()=>{
     const layout=$('routing').value;
     $('routeHint').textContent={split:'Left · source / Right · microphone',mixed:'Source and microphone together in one stereo file.',tracks:'Two matching files in a new “Name - Tracks” folder.'}[layout];
+    $('enhanceBox').hidden=layout!=='mixed';
+    if(layout!=='mixed')$('enhanceSpeech').checked=false;
     const gain=layout==='mixed'?50:100;
     for(const id of ['appLevel','micLevel']){$(id).value=gain;$(id).oninput();}
   };
@@ -120,7 +122,7 @@
   }
   for(const type of ['Wav','Mp3'])$('export'+type).onclick=()=>{
     $('mixSheet').close();
-    act('audio',{id:mixID,layout:$('routing').value,type:type.toLowerCase(),app:$('appLevel').value/100,mic:$('micLevel').value/100});
+    act('audio',{id:mixID,layout:$('enhanceSpeech').checked?'speech':$('routing').value,type:type.toLowerCase(),app:$('appLevel').value/100,mic:$('micLevel').value/100});
   };
   function play(time) {
     if(!$('listen').disabled){pausedAt=0;act('play',{time});}
@@ -191,7 +193,7 @@
     }
     if(r){
       const b=button(r.dual?'Mix & export audio…':'Export audio…',()=>{
-        mixID=r.id;$('faders').hidden=!r.dual;
+        mixID=r.id;$('enhanceSpeech').checked=false;$('faders').hidden=!r.dual;
         $('routing').value=r.dual?'split':'mixed';$('routing').onchange();
         $('mixSheet').showModal();
       });
@@ -330,7 +332,7 @@
     $('liveEnabled').checked=!!state.liveEnabled;
     const box=$('captionBox');
     box.hidden=!room || !(state.liveEnabled || state.caption) || !(active || ['ready','armed'].includes(state.mode));
-    const preview=active?(state.caption||'Listening…'):'Parakeet · Live preview will appear here. Use headphones to keep music out of the mic.';
+    const preview=state.loadingCaptions?'Loading local captions… You can record while the model loads.':active?(state.caption||'Listening…'):'Parakeet · Live preview will appear here. Use headphones to keep music out of the mic.';
     if(box.textContent!==preview){box.textContent=preview;box.scrollTop=box.scrollHeight;}
     for(const control of monitors){
       control.hidden=!control.closest('#dock') && state.mode!=='trim';

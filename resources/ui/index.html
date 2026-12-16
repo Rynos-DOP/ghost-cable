@@ -113,6 +113,8 @@
 </dialog>
 <dialog id="mixSheet">
   <h2>Export audio</h2>
+  <div id="enhanceBox"><label><input type="checkbox" id="enhanceSpeech"> Enhance speech</label>
+  <p class="settings-hint">Lift quiet voices and soften sudden peaks in the exported copy. Room noise may also get louder.</p></div>
   <div id="faders">
     <label>Layout <select id="routing"><option value="split">Split stereo</option><option value="mixed">Mixed</option><option value="tracks">Multitrack</option></select></label>
     <p class="settings-hint" id="routeHint"></p><label>App <input id="appLevel" type="range" min="0" max="100" value="50"><output>50%</output></label>

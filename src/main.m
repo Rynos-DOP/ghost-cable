@@ -46,6 +46,7 @@ static NSString *stem(NSString *name) {
     AVAudioUnitEQ *trimGain;
     BOOL captionBusy,liveEnabled,liveAvailable;
     uint64_t captionEnd;
+    BOOL warmCaptions,loadingCaptions;
     NSUInteger liveGeneration;
     NSString *caption;
     AVAudioPlayerNode *player;
@@ -192,7 +193,7 @@ static NSString *stem(NSString *name) {
     BOOL room=[sourceID isEqual:@"meeting"];
     [s addEntriesFromDictionary:@{@"micDB":@(capture.roomDB),@"autoLevel":@(capture.autoLevel),
       @"appliedDB":@(capture.appliedDB),@"monitorDB":@([prefs floatForKey:@"monitorDB"]),
-      @"liveAvailable":@(liveAvailable),@"liveEnabled":@(liveEnabled),@"caption":caption?:@""}];
+      @"loadingCaptions":@(loadingCaptions),@"liveAvailable":@(liveAvailable),@"liveEnabled":@(liveEnabled),@"caption":caption?:@""}];
     NSTimeInterval now=NSDate.timeIntervalSinceReferenceDate;
     if(now-diskChecked>3){
         diskChecked=now;
@@ -227,15 +228,27 @@ static NSString *stem(NSString *name) {
 }
 - (void)resetCaption {liveGeneration++;caption=nil;captionEnd=0;}
 - (void)tick:(NSTimer *)unused {
-    if(liveEnabled && !captionBusy && [mode isEqual:@"recording"] && [sourceID isEqual:@"meeting"] && capture.frames>=captionEnd+48000*3){
-        uint64_t end=capture.frames,start=end>8*48000?end-8*48000:0;
+    BOOL warm=liveEnabled && [sourceID isEqual:@"meeting"] && oneOf(mode,@[@"ready",@"armed",@"recording",@"paused"]);
+    if(warm!=warmCaptions){
+        warmCaptions=warm;
+        loadingCaptions=warm;
+        dispatch_async(captionQueue(),^{
+            if(warm)prepareCaptions();else closeCaptions();
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(self->shuttingDown || self->warmCaptions!=warm)return;
+                self->loadingCaptions=NO;[self push];
+            });
+        });
+    }
+    if(liveEnabled && !captionBusy && [mode isEqual:@"recording"] && [sourceID isEqual:@"meeting"] && capture.frames>=captionEnd+48000){
+        uint64_t end=capture.frames,start=end>6*48000?end-6*48000:0;
         captionEnd=end;captionBusy=YES;
         NSUInteger gen=liveGeneration;NSURL *input=draft;
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{@autoreleasepool{
+        dispatch_async(captionQueue(),^{@autoreleasepool{
             NSString *text=roomCaption(input,start,end);
             dispatch_async(dispatch_get_main_queue(),^{
                 self->captionBusy=NO;
-                if(gen!=self->liveGeneration || self->shuttingDown)return;
+                if(gen!=self->liveGeneration || self->shuttingDown || ![self capturing])return;
                 if(!text)self->liveEnabled=NO;
                 self->caption=text?:@"Preview unavailable. Recording continues.";
                 [self push];

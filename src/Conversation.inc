@@ -5,7 +5,11 @@
 static NSArray *readableParts(NSArray *parts,const SherpaOnnxOnlinePunctuation *model){
     NSString *raw=[parts componentsJoinedByString:@" "];
     if(!model || !raw.length || raw.length>1500)return parts;
-    const char *result=SherpaOnnxOnlinePunctuationAddPunct(model,raw.UTF8String);
+    // Let the model see clean sentence boundaries. Preserve every original token.
+    NSMutableString *prompt=[raw mutableCopy];
+    NSRegularExpression *endMarks=[NSRegularExpression regularExpressionWithPattern:@"[.!?,]+(?=\\s|$)" options:0 error:nil];
+    [endMarks replaceMatchesInString:prompt options:0 range:NSMakeRange(0,prompt.length) withTemplate:@""];
+    const char *result=SherpaOnnxOnlinePunctuationAddPunct(model,prompt.UTF8String);
     if(!result)return parts;
     NSString *guess=[NSString stringWithUTF8String:result];
     SherpaOnnxOnlinePunctuationFreeText(result);
@@ -17,6 +21,7 @@ static NSArray *readableParts(NSArray *parts,const SherpaOnnxOnlinePunctuation *
     NSArray *pred=tokens(guess);
     NSMutableArray *out=[NSMutableArray array];
     NSUInteger j=0;
+    NSSet *continuations=[NSSet setWithArray:@[@"the",@"a",@"an",@"did",@"does",@"do",@"can",@"will",@"is",@"are",@"was",@"were",@"would",@"could",@"should",@"have",@"has",@"i",@"we",@"you",@"he",@"she",@"they",@"it",@"to",@"of",@"my",@"your",@"this",@"that",@"and",@"or",@"with",@"our",@"for"]];
     BOOL cap=YES;
     for(NSString *part in parts){
         NSMutableArray *words=[NSMutableArray array];
@@ -27,7 +32,7 @@ static NSArray *readableParts(NSArray *parts,const SherpaOnnxOnlinePunctuation *
             NSString *s=word;
             if(cap && s.length && [s characterAtIndex:0]>='a' && [s characterAtIndex:0]<='z')
                 s=[[[s substringToIndex:1] uppercaseString] stringByAppendingString:[s substringFromIndex:1]];
-            if(![base.lowercaseString isEqual:@"i"] && [base isEqual:word] && w.length && [marks characterIsMember:[w characterAtIndex:w.length-1]] &&
+            if(![continuations containsObject:base.lowercaseString] && [base isEqual:word] && w.length && [marks characterIsMember:[w characterAtIndex:w.length-1]] &&
                ![word hasSuffix:@":"] && ![word hasSuffix:@";"])
                 s=[s stringByAppendingString:[w substringFromIndex:w.length-1]];
             cap=[s hasSuffix:@"."]||[s hasSuffix:@"?"]||[s hasSuffix:@"!"];
@@ -60,7 +65,12 @@ static NSArray *conversationRows(NSArray *lines,NSString *dir){
         do{
             check|=[lines[i][@"check"] boolValue];NSString *text=lines[i][@"text"];
             [parts addObject:text];len+=text.length;i++;
-            if(i==lines.count || len>=550 || (len>=330 && [@".?!" containsString:[text substringFromIndex:MAX(1,text.length)-1]]))break;
+            if(i==lines.count || len>=520)break;
+            BOOL sentence=[text hasSuffix:@"."]||[text hasSuffix:@"?"]||[text hasSuffix:@"!"];
+            NSInteger pause=[lines[i][@"start"] integerValue]-[lines[i-1][@"end"] integerValue];
+            NSInteger span=[lines[i-1][@"end"] integerValue]-[first[@"start"] integerValue];
+            if((sentence && (len>=295 || span>=24000 || (pause>=1250 && len>=110))) ||
+               (pause>=2400 && len>=80))break;
         }while([lines[i][@"speaker"] isEqual:first[@"speaker"]] &&
             [lines[i][@"start"] integerValue]-[lines[i-1][@"end"] integerValue]<3000);
         NSArray *display=readableParts(parts,model);

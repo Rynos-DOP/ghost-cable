@@ -16,6 +16,24 @@ static NSArray *voiceTurns(NSURL *input,int count,void (^report)(double)){
     return ok?turns:@[];
 }
 
+// A short guest or a clip playing in a long meeting needs review. Do not
+// force those words onto a regular speaker. Explicit speaker counts bypass this.
+static NSArray *sustainedTurns(NSArray *turns){
+    NSMutableDictionary *time=[NSMutableDictionary dictionary];
+    double total=0;
+    for(NSArray *t in turns){
+        double span=[t[1] doubleValue]-[t[0] doubleValue];
+        total+=span;time[t[2]]=@([time[t[2]] doubleValue]+span);
+    }
+    double minimum=MIN(45000.,total*0.005);
+    if(time.count<2 || minimum<3000.)return turns;
+    NSMutableArray *filtered=[NSMutableArray arrayWithCapacity:turns.count];
+    for(NSArray *t in turns){
+        [filtered addObject:[time[t[2]] doubleValue]<minimum?@[t[0],t[1],@(-2)]:t];
+    }
+    return filtered;
+}
+
 // Preserve edits, assigning the voice with the most speech in each passage.
 static BOOL labelVoices(NSMutableDictionary *r,NSArray *turns){
     NSMutableDictionary *keys=[NSMutableDictionary dictionary],*names=[r[@"speakers"] mutableCopy];
@@ -45,6 +63,7 @@ static BOOL labelVoices(NSMutableDictionary *r,NSArray *turns){
             if(score>best){winner=key;best=score;}
         }
         if(!winner && word)winner=nearest;
+        if([winner integerValue]==-2)winner=nil;
         NSMutableDictionary *copy=[line mutableCopy];
         copy[@"speaker"]=[r[@"dual"] boolValue]?@"app":@"mixed";
         if(winner){

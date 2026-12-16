@@ -24,6 +24,27 @@
 }
 - (void)checkUI{
  assert(uiReady);
+ if(getenv("GC_TEST_LIVE")){
+    dispatch_async(captionQueue(),^{
+        prepareCaptions();
+        NSTask *first=captionProcess;
+        assert(first.running);
+        NSURL *file=[NSURL fileURLWithPath:@(getenv("QA_INPUT"))];
+        AVAudioFile *input=[[AVAudioFile alloc] initForReading:file error:nil];
+        AVAudioPCMBuffer *buffer=[[AVAudioPCMBuffer alloc] initWithPCMFormat:input.processingFormat frameCapacity:48000*5];
+        assert([input readIntoBuffer:buffer error:nil]);
+        NSMutableData *stereo=[NSMutableData dataWithLength:buffer.frameLength*8];
+        float *samples=stereo.mutableBytes;
+        for(int i=0;i<buffer.frameLength;i++)samples[2*i]=samples[2*i+1]=buffer.floatChannelData[0][i];
+        for(int i=0;i<2;i++){
+            NSDate *start=NSDate.date;
+            NSString *text=preview(stereo,NO);
+            assert(text.length && captionProcess==first && first.running);
+            NSLog(@"Persistent caption %.3f seconds, %lu characters",-start.timeIntervalSinceNow,text.length);
+        }
+        closeCaptions();
+    });
+ }
  [self js:@"meetingTab.click();micDB.value=6;micDB.oninput({target:micDB});true" next:@selector(room)];
 }
 - (void)room{
@@ -67,7 +88,12 @@
  if(![library.items.firstObject[@"conversation"] count]){
     [self performSelector:_cmd withObject:nil afterDelay:.2];return;
  }
- NSLog(@"PASS reload, room, transcription, review, video and conversation");[NSApp terminate:nil];
+ dispatch_async(captionQueue(),^{
+    closeCaptions();
+    dispatch_async(dispatch_get_main_queue(),^{
+        NSLog(@"PASS reload, room, transcription, review, video and conversation");[NSApp terminate:nil];
+    });
+ });
 }
 @end
 int main(void){@autoreleasepool{
