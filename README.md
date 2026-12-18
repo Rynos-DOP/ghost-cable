@@ -10,6 +10,16 @@ You'll need macOS 14.2 or later on an Apple silicon or Intel Mac. Open the relea
 
 This is a test build. Apple hasn't notarized it, so macOS may block the first launch. From Build 15 onwards, choose **Ghost Cable → Check for Updates…** to install signed updates. You can turn off automatic checks in the same menu.
 
+## Screenshots
+
+Here's Build 17 with sample recordings and dialogue. Click any image for a closer look. The Meeting screenshot shows live captions with the optional Parakeet setup.
+
+| Recorder | Meeting |
+| --- | --- |
+| [![Stereo recording with peak meters](screenshots/recorder.png)](screenshots/recorder.png) | [![Room microphone and live captions](screenshots/meeting.png)](screenshots/meeting.png) |
+| **Recording library** | **Speaker review** |
+| [![Search and play recordings](screenshots/library.png)](screenshots/library.png) | [![Check speaker assignments while listening](screenshots/review.png)](screenshots/review.png) |
+
 ## Make your first recording
 
 Before you start, make sure you have permission to record and share the audio.
@@ -27,9 +37,9 @@ Recording, speech recognition and speaker detection run locally. Update checks c
 
 [Report a problem](https://github.com/Rynos-DOP/ghost-cable/issues) without attaching private audio or transcripts. [Release and activity instructions](distribution/README.md).
 
-## Testing Build 17
+## What’s new in Build 17
 
-The development build adds adaptive microphone gain, optional speech enhancement on export, a second pass for automatic speaker detection, persistent local captions and updated paragraph breaks. See the [user guide](GUIDE.md) for the controls. The latest public download may be an earlier build.
+Build 17 adds adaptive microphone gain, optional speech enhancement on export, a second pass for automatic speaker detection, persistent local captions and updated paragraph breaks. See the [user guide](GUIDE.md) for the controls.
 
 ## How it works
 
