@@ -3,7 +3,7 @@
   const $=byID;
   let conversation=true, flags=false;
   const displayName=(r,k)=>k==='video'?'Video playback':r.speakers[k];
-  const engineNames={Whisper:'Whisper',Parakeet:'Parakeet v3',Qwen:'Qwen3-ASR 1.7B'};
+  const engineNames={Whisper:'Whisper',Parakeet:'Fast · Parakeet',Turbo:'Precision · Turbo',Nemotron:'Nemotron · Beta',Qwen:'Multilingual · Qwen'};
   const dbText=n=>(n>0?'+':'')+n+' dB';
   const monitors=document.querySelectorAll('.monitor');
   for(const box of monitors){
@@ -32,6 +32,7 @@
   }
   $('meetingTab').onclick=()=>tab(true);
   for(let n=1;n<=8;n++)$('roomCount').add(new Option(n===1?'Solo · 1 speaker':n+' speakers',n));
+  $('roomChannels').onchange=e=>send('stereoRoom',{enabled:e.target.value==='2'});
   $('roomMic').onfocus=()=>send('sources');
   $('roomMic').onchange=e=>send('microphone',{uid:e.target.value});
   $('roomCount').onchange=e=>act('settings',{roomCount:+e.target.value});
@@ -53,6 +54,8 @@
     lastLine=+next.dataset.index;next.scrollIntoView({block:'center'});play(selected().lines[lastLine].start/1000);
   };
   $('engine').onchange=()=>{$('engineHint').textContent={
+    Nemotron:'Unified · experimental European speech recognition.',
+    Turbo:'Whisper Large v3 Turbo · local, higher compute.',
     Whisper:'Multilingual · built-in Small or a custom model.',
     Parakeet:'Fast English and European speech. Choose Qwen for Mandarin.',
     Qwen:'Mandarin and English · use Detect automatically for mixed speech. Other languages may have approximate timing.'
@@ -82,7 +85,7 @@
     if(position!==undefined){ctx.fillStyle='#dc1826';ctx.fillRect(position*w,0,3,h);}
   }
   function choose(id){
-    if(selection!==id){flags=false;conversation=records().find(r=>r.id===id)?.source!=='Meeting';act('stop');selection=id;pausedAt=0;lastLine=-1;}
+    if(selection!==id){flags=false;conversation=records().find(r=>r.id===id)?.source?.startsWith('Meeting')!==true;act('stop');selection=id;pausedAt=0;lastLine=-1;}
   }
   function show(next){
     if(page==='recorder' && state.previewing)send('stopPreview');
@@ -98,10 +101,10 @@
   $('micShortcut').onclick=()=>$('sourceShortcut').click();
   $('settings').onclick=$('speechShortcut').onclick=()=>{
     $('callers').value=state.callers||0;$('voices').value=state.voices||2;$('policy').value=state.policy||'ask';$('lang').value=state.language||'auto';
-    fillEngines($('engine'));$('engine').onchange();$('speechSheet').showModal();
+    $('sortformer').checked=!!state.sortformer;fillEngines($('engine'));$('engine').onchange();$('speechSheet').showModal();
   };
   $('doneSpeech').onclick=()=>{
-    act('settings',{engine:$('engine').value,callers:Number($('callers').value),voices:Number($('voices').value),policy:$('policy').value,language:$('lang').value});$('speechSheet').close();
+    act('settings',{sortformer:$('sortformer').checked,engine:$('engine').value,callers:Number($('callers').value),voices:Number($('voices').value),policy:$('policy').value,language:$('lang').value});$('speechSheet').close();
   };
   $('chooseModel').onclick=()=>act('model');
   $('resetModel').onclick=()=>act('defaultModel');
@@ -140,7 +143,7 @@
     const root=$('filters'),r=selected();root.replaceChildren();
     if(page==='detail' && r){
       root.append(element('strong',r.title),element('small',r.source+' · '+label(r.duration)));
-      root.append(element('small',(r.engine||'Whisper')+' · Local'));
+      root.append(element('small',(r.engine||'Whisper')+' · '+(r.detection||'Local')));
       const controls=element('details','');
       controls.append(element('summary','Detection & engines'));
       const switchEngine=element('select','');fillEngines(switchEngine);
@@ -157,8 +160,8 @@
         act('retry',{id:r.id,count:Number(count.value)});filter='All recordings';show('library');
       },'labelAction');
       retry.title='Run speech recognition and speaker detection again in a new library entry.';
-      controls.append(count,detect,retry);
-      if(!r.dual && new Set(r.lines.filter(l=>l.speaker!=='video').map(l=>l.speaker)).size>1)
+      if(r.channelLabels)controls.append(element('small','Speakers follow left and right microphones.'),retry);else controls.append(count,detect,retry);
+      if(!r.channelLabels && !r.dual && new Set(r.lines.filter(l=>l.speaker!=='video').map(l=>l.speaker)).size>1)
         root.append(button('Combine as one speaker',()=>act('detect',{count:1}),'labelAction'));
       if(r.priorLabels)root.append(button('Undo detection',()=>act('undoLabels'),'labelAction'));
       root.querySelectorAll('.labelAction').forEach(e=>e.disabled=!!jobs()[r.id]);
@@ -252,7 +255,7 @@
         block.append(t,speaker);
         if(line.check){
           block.classList.add('flagged');
-          const ok=button('⚑ Confirm speaker',()=>act('assign',{index:i,key:line.speaker}),'confirm');block.append(ok);
+          const ok=button(line.overlap?'Overlap · Confirm':'⚑ Confirm speaker',()=>act('assign',{index:i,key:line.speaker}),'confirm');block.append(ok);
         }
         block.append(p);root.append(block);
       });
@@ -339,6 +342,17 @@
       control.querySelector('input').value=state.monitorDB||0;
       control.querySelector('output').textContent=dbText(state.monitorDB||0);
     }
+    const stereoRoom=room && !!state.stereoRoom;
+    document.body.classList.toggle('stereoRoom',stereoRoom);
+    $('roomChannels').value=stereoRoom?'2':'1';
+    $('roomChannels').disabled=state.mode!=='ready';
+    $('autoLevel').disabled=false;
+    if(stereoRoom){
+      $('micDB').disabled=$('autoLevel').disabled=true;
+      $('autoLevel').checked=false;
+      $('micDB').value=0;
+      $('dbRead').textContent='0 dB';
+    }
     document.body.classList.toggle('room',room);
     $('meetingTab').classList.toggle('selected',recorder&&room);
     $('roomSetup').hidden=$('roomOptions').hidden=!room;
@@ -351,11 +365,11 @@
       updateSelector('roomMic',state.microphones?.length?state.microphones:[{id:'',name:'No microphone'}],state.microphoneUID);
       $('roomMic').disabled=state.mode!=='ready';
       if(!state.microphones?.length)$('roomMic').selectedIndex=0;
-      $('roomCount').value=state.roomCount||0;fillEngines($('roomEngine'));
+      $('roomCount').disabled=stereoRoom;$('roomCount').value=stereoRoom?2:state.roomCount||0;fillEngines($('roomEngine'));
       $('autoRoom').checked=!!state.roomAuto;
-      $('waveTitle').textContent=state.mode==='trim'?'Trim meeting':'Room microphone';
+      $('waveTitle').textContent=state.mode==='trim'?'Trim meeting':stereoRoom?'Left mic / Right mic · separate voices':'Room microphone';
       if(state.sourceValid===false && state.mode==='ready')$('note').textContent='Select an available microphone.';
-      if(state.mode==='ready'||state.mode==='recording')$('screenInfo').textContent='Mono · 48 kHz';
+      if(state.mode==='ready'||state.mode==='recording')$('screenInfo').textContent=stereoRoom?'Stereo · 48 kHz':'Mono · 48 kHz';
     }
     $('recTab').classList.toggle('selected',recorder&&!room);$('libTab').classList.toggle('selected',!recorder);
     $('recTab').textContent=!room&&state.mode==='recording'&&!recorder?'● '+stamp(state.total):'Recorder';
@@ -367,7 +381,7 @@
     $('shelfVersion').textContent=$('version').textContent;
     const dual=!room&&!!state.microphoneUID && ['recording','paused'].includes(state.mode);
     document.body.classList.toggle('dual',dual);
-    document.querySelectorAll('.lanes b,.meter-row b').forEach((b,i)=>b.textContent=room?'M':(dual?['App','Mic']:['L','R'])[i%2]);
+    document.querySelectorAll('.lanes b,.meter-row b').forEach((b,i)=>b.textContent=room&&!stereoRoom?'M':(dual?['App','Mic']:['L','R'])[i%2]);
     document.querySelector('.meter-heading h2').textContent=room?'Microphone level':'Peak level';
     if(dual)$('waveTitle').textContent='App & microphone';
     const jobList=Object.values(jobs()),job=(jobs()[selection]?.kind!=='Queued' && jobs()[selection])||jobList.find(j=>j.kind!=='Queued')||jobList[0];

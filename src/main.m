@@ -157,6 +157,7 @@ static NSString *stem(NSString *name) {
         NSString *uid=[prefs stringForKey:@"roomMic"];
         if(![[microphones valueForKey:@"id"] containsObject:uid?:@""])uid=[AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeAudio].uniqueID;
         capture.microphoneUID=uid?:@"";
+        if([mode isEqual:@"ready"])capture.stereoRoom=uid.length && [prefs boolForKey:[@"stereoMic." stringByAppendingString:uid]];
     }
     sources=[GCCapture sources]?:@[]; BOOL hasSystem=NO;
     for(NSDictionary *s in sources) if([s[@"id"] isEqual:@"system"])hasSystem=YES;
@@ -191,7 +192,7 @@ static NSString *stem(NSString *name) {
        @"choosingLocation":@(panel!=nil),@"preRoll":@(armed),@"notice":notice?:@"",@"filename":[stem(name) stringByAppendingPathExtension:format],@"saved":@(saved)
        } mutableCopy];
     BOOL room=[sourceID isEqual:@"meeting"];
-    [s addEntriesFromDictionary:@{@"micDB":@(capture.roomDB),@"autoLevel":@(capture.autoLevel),
+    [s addEntriesFromDictionary:@{@"stereoRoom":@(room && capture.stereoRoom),@"micDB":@(capture.roomDB),@"autoLevel":@(capture.autoLevel),
       @"appliedDB":@(capture.appliedDB),@"monitorDB":@([prefs floatForKey:@"monitorDB"]),
       @"loadingCaptions":@(loadingCaptions),@"liveAvailable":@(liveAvailable),@"liveEnabled":@(liveEnabled),@"caption":caption?:@""}];
     NSTimeInterval now=NSDate.timeIntervalSinceReferenceDate;
@@ -214,7 +215,7 @@ static NSString *stem(NSString *name) {
         s[@"engine"]=[prefs stringForKey:@"engine"]?:@"Whisper";
         s[@"roomAuto"]=@([prefs boolForKey:@"roomAuto"]);
         s[@"roomCount"]=@([prefs integerForKey:@"roomCount"]);
-        s[@"engines"]=[library availableEngines];
+        s[@"sortformer"]=@([prefs boolForKey:@"sortformer"]);s[@"engines"]=[library availableEngines];
         s[@"callers"]=@([prefs integerForKey:@"callers"]);s[@"voices"]=[NSUserDefaults.standardUserDefaults objectForKey:@"voiceCount"]?:@2;s[@"policy"]=library.policy;s[@"language"]=library.language;s[@"model"]=library.model;
         libraryDirty=NO;
     }
@@ -265,7 +266,7 @@ static NSString *stem(NSString *name) {
 }
 - (void)persist {
     if(!locked || ![NSFileManager.defaultManager fileExistsAtPath:draft.path])return;
-    [@{@"name":name,@"segment":@(segment),@"in":@(inTime),@"out":@(outTime),@"saved":@(saved),@"source":sourceID}
+    [@{@"name":name,@"segment":@(segment),@"in":@(inTime),@"out":@(outTime),@"saved":@(saved),@"source":sourceID,@"stereoRoom":@(capture.stereoRoom)}
         writeToURL:metadata atomically:YES];
 }
 - (void)restoreTake {
@@ -280,7 +281,7 @@ static NSString *stem(NSString *name) {
         return;
     }
     NSDictionary *m=[NSDictionary dictionaryWithContentsOfURL:metadata];
-    if([m[@"source"] isEqual:@"meeting"]){sourceID=@"meeting";capture.microphoneUID=[prefs stringForKey:@"roomMic"]?:@"";}
+    if([m[@"source"] isEqual:@"meeting"]){sourceID=@"meeting";capture.stereoRoom=[m[@"stereoRoom"] boolValue];capture.microphoneUID=[prefs stringForKey:@"roomMic"]?:@"";}
     rate=sr;total=frames/sr;segment=MIN(total,MAX(0,[m[@"segment"] doubleValue]));
     inTime=MAX(0,MIN(total,[m[@"in"] doubleValue]));outTime=MIN(total,[m[@"out"] doubleValue]);
     if(outTime<=inTime){inTime=0;outTime=total;}
@@ -411,6 +412,11 @@ static NSString *stem(NSString *name) {
     if([a isEqual:@"stop"]){[self finishTake:YES];return;}
     if([a isEqual:@"newTake"]){[self discardTake];return;}
     if([a isEqual:@"sources"]){[self loadSources];[self push];return;}
+    if([a isEqual:@"stereoRoom"] && [sourceID isEqual:@"meeting"] && [mode isEqual:@"ready"]){
+        capture.stereoRoom=[msg[@"enabled"] boolValue];
+        if(capture.microphoneUID.length)[prefs setBool:capture.stereoRoom forKey:[@"stereoMic." stringByAppendingString:capture.microphoneUID]];
+        notice=@"";[self push];return;
+    }
     if([a isEqual:@"room"] && oneOf(mode,@[@"ready",@"armed"])){
         if([mode isEqual:@"armed"]){[capture disarm];mode=@"ready";}
         BOOL enter=[msg[@"enabled"] boolValue];
@@ -422,6 +428,7 @@ static NSString *stem(NSString *name) {
         NSString *uid=msg[@"uid"];
         if (uid.length && ![[microphones valueForKey:@"id"] containsObject:uid]) return;
         capture.microphoneUID=uid;
+        if([sourceID isEqual:@"meeting"])capture.stereoRoom=[prefs boolForKey:[@"stereoMic." stringByAppendingString:uid]];
         [prefs setObject:uid forKey:([sourceID isEqual:@"meeting"]?@"roomMic":@"microphoneUID")];
         notice=@"";
         [self push];return;
@@ -517,7 +524,7 @@ static NSString *stem(NSString *name) {
     if ([destination.URLByResolvingSymlinksInPath.path hasPrefix:[store.URLByResolvingSymlinksInPath.path stringByAppendingString:@"/"]]) {
         notice=@"Choose a destination outside Ghost Cable’s recovery folder.";[self push];return;
     }
-    NSString *label=[sourceID isEqual:@"meeting"]?@"Meeting":sourceID;
+    NSString *label=[sourceID isEqual:@"meeting"]?(capture.stereoRoom?@"Meeting · Stereo":@"Meeting"):sourceID;
     for(NSDictionary *item in sources)if([item[@"id"] isEqual:sourceID])label=item[@"name"];
     NSUInteger generation=takeGeneration;
     name=stem(destination.lastPathComponent);

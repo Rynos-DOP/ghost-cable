@@ -319,7 +319,7 @@ enum {binsPerSec=40, timelineBins=binsPerSec*16};
 - (BOOL)prepare:(NSString *)source error:(NSError **)err {
     if([source isEqual:@"meeting"]){
         if(!self.microphoneUID.length)return failWith(err,problem(@"Choose a meeting microphone first.",10));
-        _microphone=[[GCMicrophone alloc] initWithUID:self.microphoneUID queue:_writer error:err];
+        _microphone=[[GCMicrophone alloc] initWithUID:self.microphoneUID queue:_writer stereo:self.stereoRoom error:err];
         if(!_microphone)return NO;
         _source=[source copy];
         // The recovery file keeps our standard interleaved layout. No app tap or side file.
@@ -331,6 +331,16 @@ enum {binsPerSec=40, timelineBins=binsPerSec*16};
             if(!owner || (owner->_mode!=Recording && owner->_mode!=Armed))return;
             if(hz!=48000){owner->_fault=problem(@"Unexpected meeting microphone rate.",11);return;}
             owner->_lastIn=mach_absolute_time();
+            if(owner.stereoRoom){
+                const float *input=data.bytes;
+                for(size_t i=0,n=data.length/8;i<n;i+=2048){
+                    size_t count=MIN(n-i,2048);
+                    float stereo[4096];
+                    memcpy(stereo,input+i*2,count*8);
+                    [owner storeFrames:stereo count:count];
+                }
+                return;
+            }
             const float *mono=data.bytes;
             float pairs[4096];
             BOOL autoLevel=owner.autoLevel;

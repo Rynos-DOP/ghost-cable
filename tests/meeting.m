@@ -3,7 +3,12 @@
 #include <assert.h>
 static dispatch_queue_t packets;
 static __weak GCMicrophone *input;
+static BOOL requestedStereo;
 @implementation GCMicrophone
+- (instancetype)initWithUID:(NSString *)uid queue:(dispatch_queue_t)queue stereo:(BOOL)stereo error:(NSError **)err {
+    requestedStereo=stereo;
+    return [self initWithUID:uid queue:queue error:err];
+}
 - (instancetype)initWithUID:(NSString *)uid queue:(dispatch_queue_t)queue error:(NSError **)err {
     if((self=[super init])){input=self;packets=queue;}return self;
 }
@@ -43,6 +48,21 @@ int main(int argc,char **argv){@autoreleasepool{
     const float *samples=(const float *)((const char *)signal.bytes+44);
     assert(fabs(samples[47000*2]-.499)<.002);
     for(int i=0;i<244800;i++)assert(fabs(samples[i*2])<=.941);
+    assert(!requestedStereo);
+    c.stereoRoom=YES;
+    NSURL *pair=[file URLByAppendingPathExtension:@"stereo.wav"];
+    assert([c startFile:pair source:@"meeting" error:nil] && requestedStereo);
+    NSMutableData *tones=[NSMutableData dataWithLength:48000*8];
+    float *lr=tones.mutableBytes;
+    for(int i=0;i<48000;i++){
+        lr[2*i]=.25*sin(2*M_PI*440*i/48000.);
+        lr[2*i+1]=.5*sin(2*M_PI*880*i/48000.);
+    }
+    dispatch_sync(packets,^{input.roomInput(tones,48000);});
+    assert([c finish:nil] && c.frames==48000);
+    NSData *wav=[NSData dataWithContentsOfURL:pair];
+    assert(wav.length==44+tones.length && !memcmp((const char *)wav.bytes+44,lr,tones.length));
+    puts("PASS stereo left and right preserved exactly at 48 kHz");
     puts("PASS gain and auto level");
     puts("PASS microphone-only capture, pre-roll, pause, resume, exact samples, no system source");
 }}

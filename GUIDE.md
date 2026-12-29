@@ -71,3 +71,13 @@ Whisper Small and the speaker detector ship inside the app. Optional engines use
 **Reading.** Conversation groups nearby passages by speaker. It uses punctuation, pauses and elapsed time to find paragraph breaks. English punctuation is suggested only when the model's words match the source. All passages keeps your editable transcript.
 
 **Live captions.** On Apple silicon with the optional Parakeet installation, the local helper warms up in Meeting mode. You can record while it loads. First use can take tens of seconds. The preview refreshes as new speech arrives and may revise words. Run a full transcription after saving for speaker labels and timestamps.
+
+## Build 19 · Two wireless microphones
+
+Choose **Meeting**, select the receiver, choose **Stereo L/R** and set the receiver itself to stereo. Use WAV. Speak into one transmitter at a time. The louder meter should change sides when you swap speakers. If the meters move together, check the receiver before starting. Ghost Cable remembers the channel setting for each microphone.
+
+Stereo meetings use two speakers. The saved audio keeps the receiver levels. During transcription, Ghost Cable creates separate temporary inputs and subtracts delayed copies of the stronger voice where the signals match. It checks for repeated words at the same time and marks likely overlap in speaker review. Review these flags, especially when one person is quiet. You can rename Left mic and Right mic. A new transcript copy keeps those names. When both channels are identical, the app falls back to mixed speaker detection. It cannot reconstruct missing microphone tracks.
+
+**Fast** uses Parakeet v3. **Precision** uses Whisper Large v3 Turbo. **Multilingual** uses Qwen3-ASR. **Nemotron** is an experimental alternative. These are local options and availability depends on installed models. Whisper Small stays available without extra setup. Precision is a mode name, with accuracy depending on the conversation. Live previews still use Parakeet.
+
+For a shared microphone, enable **Try Sortformer** in transcription settings to look for overlapping turns. If the detector is unavailable or finds a different number of sustained speakers, Ghost Cable uses standard detection. Speaker review shows the detector used. Choose **Re-transcribe as copy** to compare results while keeping your original transcript. A mixed recording can still miss the quieter voice during interruptions.

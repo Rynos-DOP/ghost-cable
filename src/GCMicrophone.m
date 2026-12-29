@@ -40,13 +40,23 @@ static NSError *micError(NSString *reason) {
 }
 
 - (instancetype)initWithUID:(NSString *)uid queue:(dispatch_queue_t)queue error:(NSError **)error {
+    return [self initWithUID:uid queue:queue stereo:NO error:error];
+}
+- (instancetype)initWithUID:(NSString *)uid queue:(dispatch_queue_t)queue stereo:(BOOL)stereo error:(NSError **)error {
     if (!(self=[super init])) return nil;
-    _queue=queue;
+    _stereoInput=stereo;_queue=queue;
     _packets=[NSMutableArray array];
     _device=[AVCaptureDevice deviceWithUniqueID:uid];
     if (!_device) {
         if (error) *error=micError(@"The selected microphone is unavailable. Reconnect it or select it again.");
         return nil;
+    }
+    if(stereo){
+        const AudioStreamBasicDescription *desc=CMAudioFormatDescriptionGetStreamBasicDescription(_device.activeFormat.formatDescription);
+        if(!desc || desc->mChannelsPerFrame!=2){
+            if(error)*error=micError(@"Stereo requires a two-channel microphone. Select Mono or connect a stereo receiver.");
+            return nil;
+        }
     }
     AVCaptureDeviceInput *input=[AVCaptureDeviceInput deviceInputWithDevice:_device error:error];
     if (!input) return nil;
@@ -65,7 +75,7 @@ static NSError *micError(NSString *reason) {
     // AVFoundation decodes hardware PCM and resamples Bluetooth/HFP audio.
     // Pick a single known representation independently of playback's rate.
     output.audioSettings=@{AVFormatIDKey:@(kAudioFormatLinearPCM),AVSampleRateKey:@48000,
-        AVNumberOfChannelsKey:@1,AVLinearPCMBitDepthKey:@32,AVLinearPCMIsFloatKey:@YES,
+        AVNumberOfChannelsKey:@(stereo?2:1),AVLinearPCMBitDepthKey:@32,AVLinearPCMIsFloatKey:@YES,
         AVLinearPCMIsBigEndianKey:@NO,AVLinearPCMIsNonInterleaved:@NO};
     [output setSampleBufferDelegate:self queue:queue];
     return self;
@@ -106,11 +116,11 @@ static NSError *micError(NSString *reason) {
     CMBlockBufferRef block=CMSampleBufferGetDataBuffer(buffer);
     CMClockRef clock=_session.synchronizationClock;
     if (!block || !clock || !format || format->mFormatID!=kAudioFormatLinearPCM ||
-        !(format->mFormatFlags&kAudioFormatFlagIsFloat) || format->mChannelsPerFrame!=1 ||
-        format->mBytesPerFrame!=4 || format->mSampleRate<=0) return;
+        !(format->mFormatFlags&kAudioFormatFlagIsFloat) || format->mChannelsPerFrame!=(_stereoInput?2:1) ||
+        format->mBytesPerFrame!=(_stereoInput?8:4) || format->mSampleRate<=0) return;
     CMTime host=CMSyncConvertTime(CMSampleBufferGetPresentationTimeStamp(buffer),clock,CMClockGetHostTimeClock());
     size_t bytes=CMBlockBufferGetDataLength(block);
-    if (!CMTIME_IS_NUMERIC(host) || !bytes || bytes%sizeof(float)) return;
+    if (!CMTIME_IS_NUMERIC(host) || !bytes || bytes%format->mBytesPerFrame) return;
     NSMutableData *samples=[NSMutableData dataWithLength:bytes];
     if (CMBlockBufferCopyDataBytes(block,0,bytes,samples.mutableBytes)!=noErr) return;
     [self appendSamples:samples start:CMTimeGetSeconds(host) rate:format->mSampleRate];

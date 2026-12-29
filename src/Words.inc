@@ -37,6 +37,7 @@ static NSArray *passages(NSArray *words){
            text.length+[word[@"text"] length]<124 && [word[@"end"] integerValue]-[prev[@"start"] integerValue]<10500 &&
            ![text hasSuffix:@"?"] && ![text hasSuffix:@"."] && ![text hasSuffix:@"!"]){
             prev[@"text"]=[text stringByAppendingFormat:@"%@%@",[word[@"join"] boolValue]?@"":@" ",word[@"text"]];
+            if([word[@"overlap"] boolValue])prev[@"overlap"]=@YES;
             if([word[@"check"] boolValue])prev[@"check"]=@YES;
             prev[@"end"]=word[@"end"];
         }else {NSMutableDictionary *row=[word mutableCopy];[row removeObjectForKey:@"join"];[out addObject:row];}

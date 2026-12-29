@@ -39,8 +39,16 @@ if [ -x "$project/.deps/gc-captions" ]; then
     cp "$project/.deps/gc-captions" "$bundle/Contents/MacOS/"
     codesign --force --sign - "$bundle/Contents/MacOS/gc-captions"
 fi
-cp "$project/vendor/whisper-cli" "$bundle/Contents/MacOS/"
+cli="${GC_WHISPER_CLI:-$project/vendor/whisper-cli-1.9.6}"
+if [ -z "${GC_WHISPER_CLI:-}" ] && [ ! -x "$cli" ]; then
+    echo "Using the existing vendor Whisper helper. Install whisper-cli-1.9.6 to upgrade." >&2
+    cli="$project/vendor/whisper-cli"
+fi
+cp "$cli" "$bundle/Contents/MacOS/whisper-cli"
 cp "$project/vendor/"*.txt "$project/vendor/"*.bin "$project/vendor/"*.tar.gz "$bundle/Contents/Resources/"
+if [ "$(basename "$cli")" = whisper-cli-1.9.6 ]; then
+    sed -i '' 's/whisper.cpp v1.8.3/whisper.cpp v1.9.6/' "$bundle/Contents/Resources/Notices.txt"
+fi
 codesign --force --sign - "$frameworks/libmp3lame.0.dylib"
 codesign --force --sign - "$bundle/Contents/MacOS/whisper-cli"
 /usr/bin/plutil -lint "$bundle/Contents/Info.plist"

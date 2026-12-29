@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<NSDictionary *> *)microphones;
 @property(nonatomic, copy) NSString *microphoneUID;
 @property(atomic) float roomDB;
+@property(atomic) BOOL stereoRoom;
 @property(atomic) BOOL autoLevel;
 @property(atomic) float appliedDB;
 - (BOOL)armSource:(NSString *)sourceID error:(NSError **)error;

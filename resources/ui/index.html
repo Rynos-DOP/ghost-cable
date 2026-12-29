@@ -46,6 +46,7 @@
     <section class="instrument" aria-label="Audio recorder">
       <div id="roomSetup" hidden>
         <select id="roomMic" aria-label="Room microphone"></select>
+        <select id="roomChannels" aria-label="Microphone channels" title="Stereo keeps receiver channels separate at original gain. Set the receiver to Stereo."><option value="1">Mono</option><option value="2">Stereo L/R</option></select>
         <select id="roomCount" aria-label="Meeting speakers"><option value="0">Auto speakers</option></select>
       </div>
       <div>
@@ -101,6 +102,7 @@
 <dialog id="speechSheet">
   <h2>Local transcription</h2>
   <div class="settings-row"><label for="engine">Engine</label><select id="engine"></select></div>
+  <label><input id="sortformer" type="checkbox"> Try Sortformer for up to 4 voices (falls back to standard detection)</label>
   <p id="engineHint" class="settings-hint"></p>
   <div class="settings-row"><label for="policy">On save</label><select id="policy"><option value="ask">Ask me</option><option value="auto">Transcribe automatically</option><option value="off">Off</option></select></div>
   <div class="settings-row"><label for="lang">Language</label><select id="lang"><option value="auto">Detect automatically</option><option value="en">English</option><option value="zh">Chinese</option><option value="ja">Japanese</option><option value="ko">Korean</option><option value="fr">French</option><option value="es">Spanish</option><option value="de">German</option><option value="pt">Portuguese</option><option value="it">Italian</option></select></div>

@@ -74,6 +74,11 @@ static BOOL labelVoices(NSMutableDictionary *r,NSArray *turns){
             }
             copy[@"speaker"]=keys[winner];
         }
+        if(scores.count>1){
+            NSInteger covered=0;
+            for(NSNumber *amount in scores.allValues)covered+=amount.integerValue;
+            if(covered>end-start+40)copy[@"overlap"]=@YES;
+        }
         copy[@"check"]=@(!winner || !best || scores.count>1 || (!word && end-start<600));
         [lines addObject:copy];
     }

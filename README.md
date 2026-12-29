@@ -37,13 +37,15 @@ Recording, speech recognition and speaker detection run locally. Update checks c
 
 [Report a problem](https://github.com/Rynos-DOP/ghost-cable/issues) without attaching private audio or transcripts. [Release and activity instructions](distribution/README.md).
 
-## What’s new in Build 17
+## What’s new in Build 19
 
-Build 17 adds adaptive microphone gain, optional speech enhancement on export, a second pass for automatic speaker detection, persistent local captions and updated paragraph breaks. See the [user guide](GUIDE.md) for the controls.
+With two wireless microphones, select **Meeting → Stereo L/R** and set the receiver to stereo. Check the two meters before recording. Ghost Cable keeps both channels in your WAV and reduces mic bleed when transcribing. Speaker review flags likely overlaps and lets you name each mic.
+
+Whisper Small and standard speaker detection are included. Additional engines require separate local setup. See the [user guide](GUIDE.md) for details.
 
 ## How it works
 
-In the 2.1 development build, Rust handles [recording and recovery](src/capture.rs), [audio remixing](src/audio.rs), [export and speech job stages](src/pipeline.rs) and [library file storage](src/catalog.rs). The [benchmark results](BENCHMARKS.md) compare it with Build 15.
+In Ghost Cable 2.1, Rust handles [recording and recovery](src/capture.rs), [audio remixing](src/audio.rs), [export and speech job stages](src/pipeline.rs) and [library file storage](src/catalog.rs). The [benchmark results](BENCHMARKS.md) compare it with Build 15.
 
 Objective-C connects to Core Audio and handles device access, the recording controls, playback and library views. The interface runs in WebKit. Ghost Cable uses native LAME for MP3, whisper.cpp for transcription and Sherpa ONNX for speaker detection. The [Rust build script](rust-build.sh) builds for Apple silicon and Intel.
 

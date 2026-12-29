@@ -14,3 +14,12 @@ if ! test -f vendor/ggml-small.bin; then
  shasum -a 256 -c ../distribution/vendor.sha256
  tar xf GhostCable-vendor.tar -C ..)
 fi
+
+# The original vendor archive supplies the older Whisper helper.
+if ! test -x vendor/whisper-cli-1.9.6; then
+ (cd .deps
+ archive=WhisperCLI-1.9.6-macOS.tar
+ curl -fLsS --retry 3 "https://github.com/Rynos-DOP/ghost-cable/releases/download/build-19/$archive" -o "$archive"
+ echo "af398909c1eb46cce80df9467d4fdd17602dfe2e5d02a684c690b702f72cfa13  $archive" | shasum -a 256 -c -
+ tar xf "$archive" -C .. vendor/whisper-cli-1.9.6)
+fi

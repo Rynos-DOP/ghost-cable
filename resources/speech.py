@@ -1,4 +1,4 @@
-"""Offline Build 13 engines. Input is the library's private 16 kHz PCM scratch file."""
+"""Local Build 19 engines. Input is the library's private 16 kHz PCM scratch file."""
 import os,sys,json,pathlib,subprocess,wave,re,difflib
 os.environ.update(HF_HUB_OFFLINE='1',HF_HUB_DISABLE_TELEMETRY='1',TRANSFORMERS_OFFLINE='1')
 base=pathlib.Path.home()/'Library/Application Support/Ghost Cable/Engines13'
@@ -36,8 +36,11 @@ def parakeet():
 def decode(clip,offset):
     out=dest+'.raw'
     pathlib.Path(out).unlink(missing_ok=True)
-    cmd=[str(base/'fluidaudiocli'),'transcribe',clip,'--model-version','v3','--word-timestamps','--output-json',out]
-    if lang!='auto':cmd.extend(['--language',lang])
+    exe=base/'fluid19' if (base/'fluid19').exists() else base/'fluidaudiocli'
+    cmd=[str(exe),'transcribe',clip,'--model-version','nemotron-unified' if engine=='Nemotron' else 'v3','--word-timestamps','--output-json',out]
+    if engine=='Parakeet' and exe.name=='fluid19':
+        cmd.extend(['--local-model-dir',str(base.parent.parent/'FluidAudio/Models/parakeet-tdt-0.6b-v3')])
+    if lang!='auto':cmd.extend(['--unified-language' if engine=='Nemotron' else '--language',lang])
     subprocess.run(cmd,check=True,stdout=subprocess.DEVNULL)
     result=json.load(open(out))
     for w in result['wordTimings']:add(w['word'],offset+w['startTime'],offset+w['endTime'])
@@ -77,7 +80,7 @@ def qwen():
         progress(min(1,(t+duration)*16000/len(x)))
 progress(.01)
 if engine=='Qwen':qwen()
-elif engine=='Parakeet':parakeet()
+elif engine in ('Parakeet','Nemotron'):parakeet()
 else:raise ValueError('unknown engine')
 json.dump(words,open(dest,'w'),ensure_ascii=False)
 progress(1)

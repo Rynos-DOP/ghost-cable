@@ -43,8 +43,10 @@ extern void *gc_meter(double,bool);
 extern void gc_measure(void *,const float *,size_t);
 extern float gc_meter_finish(void *);
 extern void gc_master(float *,size_t,float);
+#include "Words.inc"
+#include "Stereo.inc"
 static BOOL renderProcessed(NSURL *input,NSURL *side,NSURL *out,double start,double duration,
-                        float app,float mic,BOOL split,BOOL speech,BOOL enhance,BOOL monoOutput,NSError **error) {
+                        float app,float mic,BOOL split,BOOL speech,BOOL enhance,BOOL monoOutput,NSMutableData *analysis,NSError **error) {
     ExtAudioFileRef inputFile=NULL,sideFile=NULL,dest=NULL;
     double hz=0;int64_t frames=0;
     if(!GCReadAudioInfo(input,&hz,&frames,error))return NO;
@@ -77,6 +79,7 @@ static BOOL renderProcessed(NSURL *input,NSURL *side,NSURL *out,double start,dou
     }
     void *meter=pass?NULL:gc_meter(hz,monoOutput);
     GCDynamics state={1,0,0};
+    float history[1024]={0};int pos=0;
     float pcm[8192],raw[8192];
     while(!rc && left>0){
         UInt32 n=(UInt32)MIN(4096,left);
@@ -91,6 +94,19 @@ static BOOL renderProcessed(NSURL *input,NSURL *side,NSURL *out,double start,dou
             if(rc || count!=n){rc=-1;break;}
             gc_remix(pcm,raw,n,split?0:app,mic);
             if(split)for(UInt32 j=0;j<n;j++)pcm[2*j]=(raw[2*j]+raw[2*j+1])*.5f*app;
+        }
+        if(analysis){
+            int ch=mic>0;
+            GCWindow window=measurePair(pcm,n,hz);
+            if(!ch)[analysis appendBytes:&window length:sizeof(window)];
+            for(UInt32 j=0;j<n;j++){
+                // Subtract only the correlated part, keeping independent speech.
+                history[pos]=pcm[2*j+1-ch];
+                float v=pcm[2*j+ch];
+                if(window.bleed==ch+1)v-=window.scale*history[(pos+1024-window.lag)%1024];
+                pcm[2*j]=pcm[2*j+1]=v;
+                pos=(pos+1)%1024;
+            }
         }
         if(enhance){
             UInt32 stride=MAX(1,(UInt32)(hz/100));
@@ -112,11 +128,11 @@ static BOOL renderProcessed(NSURL *input,NSURL *side,NSURL *out,double start,dou
     return YES;
 }
 static BOOL renderAudio(NSURL *input,NSURL *side,NSURL *out,double start,double duration,float app,float mic,BOOL split,BOOL speech,NSError **error){
-    return renderProcessed(input,side,out,start,duration,app,mic,split,speech,NO,NO,error);
+    return renderProcessed(input,side,out,start,duration,app,mic,split,speech,NO,NO,nil,error);
 }
 
 
-#include "Words.inc"
+
 static NSArray *recognize(NSURL *audio,NSURL *model,NSString *language,NSString *speaker,
                           void (^report)(double),NSError **error) {
     NSURL *prefix=child(audio.URLByDeletingLastPathComponent,NSUUID.UUID.UUIDString);
@@ -292,13 +308,17 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
     NSURL *model=[settings URLForKey:@"modelURL"]?:[NSBundle.mainBundle URLForResource:@"ggml-small" withExtension:@"bin"];
     int voices=[settings objectForKey:@"voiceCount"]?MAX(1,MIN(8,[settings integerForKey:@"voiceCount"])):2;
     if(side)voices=MAX(0,MIN(8,[settings integerForKey:@"callers"]));
-    if([r[@"source"] isEqual:@"Meeting"])voices=[r[@"roomCount"] intValue];
+    if([r[@"source"] isEqual:@"Meeting"] || [r[@"source"] isEqual:@"Meeting · Stereo"])voices=[r[@"roomCount"] intValue];
     if(requested)voices=requested;
     NSString *engine=[settings stringForKey:@"engine"]?:@"Whisper";
     if(!existing && ![engines() containsObject:engine]){message=@"Local engine unavailable. Choose Whisper in settings.";[self refresh];return;}
     if(!existing && [engine isEqual:@"Parakeet"] && [@[@"zh",@"ja",@"ko"] containsObject:self.language]){
         message=@"For this language, choose Qwen or Whisper.";[self refresh];return;
     }
+    BOOL wantsPair=!existing && !side && [r[@"source"] isEqual:@"Meeting · Stereo"];
+    if(wantsPair)voices=2;
+    if([engine isEqual:@"Turbo"])model=child(engineRoot(),@"turbo.bin");
+    BOOL preferSort=[settings boolForKey:@"sortformer"] && !side && voices<=4;
     BOOL detect=voices!=1;
     if(existing && voices==1){message=@"Choose at least two voices in transcription settings.";return;}
     NSString *language=self.language;
@@ -309,6 +329,10 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
         [files() createDirectoryAtURL:dir withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:&error];
         NSMutableArray *lines=[NSMutableArray array];
         __block NSArray *turns=nil;
+        BOOL pair=wantsPair && distinctMics(master,start,length);
+        __block BOOL sorted=NO;
+        NSMutableData *analysis=pair?[NSMutableData data]:nil;
+        __block NSArray *leftWords=nil;
         GCStage stage=^int(int phase,int i,int count,double base,double span){
             if(phase==2){turns=@[];return 0;}
             NSURL *input=child(dir,i?@"voice.wav":@"audio.wav");
@@ -318,21 +342,29 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
                 });
             };
             if(phase){
-                report(0);turns=voiceTurns(input,count,report);
+                report(0);turns=preferSort?sortformerTurns(input,count):nil;
+                sorted=turns.count>0;
+                if(!turns.count)turns=voiceTurns(input,count,report);
                 if(count<0)turns=sustainedTurns(turns);
                 NSMutableSet *clusters=[NSMutableSet set];
                 for(NSArray *turn in turns)[clusters addObject:turn.lastObject];
                 return (int)clusters.count;
             }
             if(count)report(0);
-            if(!renderAudio(master,side,input,start,length,i?0:1,i?1:0,NO,YES,&error))return -1;
+            if(!renderProcessed(master,side,input,start,length,i?0:1,i?1:0,NO,YES,NO,NO,analysis,&error))return -1;
             if(!count)return 0;
             NSString *channel=side?(i?@"mic":@"app"):@"mixed";
-            NSArray *part=[engine isEqual:@"Whisper"]?recognize(input,model,language,channel,report,&error):externalWords(engine,input,language,channel,report,&error);
+            if(pair)channel=i?@"voice2":@"voice1";
+            NSArray *part=([engine isEqual:@"Whisper"] || [engine isEqual:@"Turbo"])?recognize(input,model,language,channel,report,&error):externalWords(engine,input,language,channel,report,&error);
+            if(pair){
+                if(!i)leftWords=part;
+                else if(part)[lines addObjectsFromArray:mergePair(leftWords,part,analysis)];
+                return error?-1:(int)part.count;
+            }
             if(part)[lines addObjectsFromArray:i?passages(part):part];
             return error?-1:(int)lines.count;
         };
-        if(!error && !gc_speech((__bridge void *)stage,side!=nil,existing,voices,runStage) && !error)
+        if(!error && !gc_speech((__bridge void *)stage,side!=nil || pair,existing,pair?1:voices,runStage) && !error)
             error=[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadUnknownError userInfo:nil];
         [files() removeItemAtURL:dir error:nil];
         [lines sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"start" ascending:YES]]];
@@ -341,8 +373,13 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
             if(!error && (existing || lines.count)){
                 if(!existing){r[@"lines"]=lines;r[@"engine"]=engine;}
                 NSDictionary *prior=existing?@{@"lines":r[@"lines"],@"keys":[r[@"lines"] valueForKey:@"speaker"],@"names":r[@"speakers"],@"count":r[@"requested"]?:@0,@"labeled":r[@"labeled"]?:@NO}:nil;
+                r[@"detection"]=pair?@"L/R":sorted?@"Sortformer":detect?@"Standard":@"Off";
                 BOOL updated=turns.count && labelVoices(r,turns);
-                if(!existing){
+                if(pair){
+                    r[@"speakers"]=@{@"voice1":r[@"speakers"][@"voice1"]?:@"Left mic",
+                                     @"voice2":r[@"speakers"][@"voice2"]?:@"Right mic"};
+                    r[@"labeled"]=@YES;r[@"requested"]=@2;r[@"channelLabels"]=@YES;updated=YES;
+                }else if(!existing){
                     NSMutableArray *source=[NSMutableArray array],*combined=[NSMutableArray array];
                     for(NSDictionary *l in r[@"lines"]){
                         if([l[@"speaker"] isEqual:@"mic"])[combined addObject:l];
@@ -356,6 +393,7 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
                     r[@"priorLabels"]=prior;r[@"requested"]=@(voices);
                 }
                 self->message=existing?(updated?@"Speaker labels updated.":@"No speakers detected. Previous labels kept."):!detect || updated?@"Transcript ready.":@"Transcript saved. Choose a speaker count in settings and retry detection.";
+                if(wantsPair && !pair)self->message=@"Identical channels. Used mixed speaker detection.";
             }
             else self->message=error.localizedDescription?:@"No speech detected.";
             [self store:r];[self refresh];
@@ -408,7 +446,7 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
             }
         }else if(ok && (enhance || (side && (split || app!=.5 || mic!=.5)))){
             remix=child(files().temporaryDirectory,[NSUUID.UUID.UUIDString stringByAppendingString:@".wav"]);
-            ok=renderProcessed(src,side,remix,start,duration,app,mic,split,NO,enhance,room && [kind isEqual:@"wav"],&error);
+            ok=renderProcessed(src,side,remix,start,duration,app,mic,split,NO,enhance,room && [kind isEqual:@"wav"],nil,&error);
         }
         if(ok && !tracks)ok=GCExportTake(remix?:src,dest,remix?0:start,remix?duration:start+duration,(room && [kind isEqual:@"wav"])?@"roomWav":kind,quality,progress,nil,&error);
         if(remix)[files() removeItemAtURL:remix error:nil];
@@ -436,10 +474,10 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
     NSError *error=nil;
     NSMutableDictionary *r=[self create:url title:title source:label start:start end:end side:side error:&error];
     if(!r){completion(NO,error.localizedDescription);return NO;}
-    if([label isEqual:@"Meeting"]){
+    if(([label isEqual:@"Meeting"] || [label isEqual:@"Meeting · Stereo"])){
         r[@"roomCount"]=@([settings integerForKey:@"roomCount"]);[self store:r];
     }
-    NSString *policy=[label isEqual:@"Meeting"]?([settings boolForKey:@"roomAuto"]?@"auto":@"off"):self.policy;
+    NSString *policy=([label isEqual:@"Meeting"] || [label isEqual:@"Meeting · Stereo"])?([settings boolForKey:@"roomAuto"]?@"auto":@"off"):self.policy;
     [self export:r destination:dest format:format bitrate:kbps app:[layout isEqual:@"mixed"]?.5:1 mic:[layout isEqual:@"mixed"]?.5:1 layout:layout completion:^(BOOL ok,NSString *result){
         if(ok && [policy isEqual:@"auto"])[self transcribe:r];
         if(ok && [policy isEqual:@"ask"]){r[@"ask"]=@YES;[self store:r];}
@@ -493,6 +531,7 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
     if([action isEqual:@"lib.settings"]){
         r=nil;
         if(msg[@"roomAuto"])[settings setBool:[msg[@"roomAuto"] boolValue] forKey:@"roomAuto"];
+        if(msg[@"sortformer"])[settings setBool:[msg[@"sortformer"] boolValue] forKey:@"sortformer"];
         if(msg[@"roomCount"])[settings setInteger:MAX(0,MIN(8,[msg[@"roomCount"] integerValue])) forKey:@"roomCount"];
         if(msg[@"engine"] && [engines() containsObject:msg[@"engine"]])[settings setObject:msg[@"engine"] forKey:@"engine"];
         if(msg[@"callers"])[settings setInteger:MAX(0,MIN(8,[msg[@"callers"] integerValue])) forKey:@"callers"];
@@ -586,7 +625,10 @@ static BOOL storeItem(NSURL *root,NSDictionary *item,NSError **error){
         if(n<1 || n>8)return YES;
         NSError *error=nil;
         NSMutableDictionary *copy=[self create:[self master:r] title:[r[@"title"] stringByAppendingString:@" · New transcript"] source:r[@"source"] start:[r[@"start"] doubleValue] end:[r[@"start"] doubleValue]+[r[@"duration"] doubleValue] side:[self side:r] error:&error];
-        if(copy)[self transcribe:copy requested:n];else message=error.localizedDescription;
+        if(copy){
+            if([r[@"channelLabels"] boolValue])copy[@"speakers"]=r[@"speakers"];
+            [self transcribe:copy requested:n];
+        }else message=error.localizedDescription;
     }
     else if([action isEqual:@"lib.detect"]){
         int n=[msg[@"count"] intValue];

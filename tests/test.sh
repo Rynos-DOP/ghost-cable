@@ -27,3 +27,5 @@ xcrun clang -O2 -fobjc-arc "$project/tests/auto.m" -framework Foundation "$scrat
 "$scratch/auto"
 xcrun clang -O2 -fobjc-arc "$project/tests/conversation.m" -framework Foundation -framework NaturalLanguage -L"$project/vendor" -lsherpa-onnx-c-api -Wl,-rpath,"$project/vendor" -o "$scratch/conversation"
 (cd "$project" && "$scratch/conversation")
+xcrun clang -O2 -fobjc-arc "$project/tests/stereo.m" -framework Cocoa -framework AVFoundation -framework AVFAudio -o "$scratch/stereo"
+"$scratch/stereo"

@@ -249,10 +249,10 @@ function drawWave() {
   const waveSpan = (wave?.end || 0)-start;
   const cols = Math.max(1,Math.floor(w / 4));
   const selection = range();
-  for (let ch=0;ch<(state.sourceID==="meeting"?1:2);ch++) {
+  for (let ch=0;ch<(state.sourceID==="meeting" && !state.stereoRoom ?1:2);ch++) {
     const signal = (ch ? wave?.right : wave?.left) || [];
-    const mid = Math.round(h*(state.sourceID==="meeting"?.5:ch ? .73 : .25)/4)*4;
-    const maxHeight = Math.floor((state.sourceID==="meeting"?.44:.21)*h/4);
+    const mid = Math.round(h*(state.sourceID==="meeting" && !state.stereoRoom ?.5:ch ? .73 : .25)/4)*4;
+    const maxHeight = Math.floor((state.sourceID==="meeting" && !state.stereoRoom ?.44:.21)*h/4);
     for (let x=0;x<cols;x++) {
       const time = start+x*4/w*width, next = start+(x+1)*4/w*width;
       let peak = 0;

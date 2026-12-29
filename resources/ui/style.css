@@ -210,8 +210,8 @@ body.dual .scale {margin-left:38px}
 #reviewTools #nextFlag{margin-left:auto}
 #remaining{font:12px var(--mono);color:#36482c}
 #remaining.low{color:#ac121a}
-.room .lanes b:last-child,.room .meter-row:last-child{display:none}
-.room .lanes{display:grid;place-items:center;grid-template-rows:1fr}
+.room:not(.stereoRoom) .lanes b:last-child,.room:not(.stereoRoom) .meter-row:last-child{display:none}
+.room:not(.stereoRoom) .lanes{display:grid;place-items:center;grid-template-rows:1fr}
 .room .plot{height:clamp(115px,26vh,295px)}
 .room .instrument{gap:clamp(9px,1.9vh,20px)}
 .room .transport{min-height:64px}
